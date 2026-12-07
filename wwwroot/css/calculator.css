@@ -107,3 +107,65 @@
 .calculator .clear { background: var(--clear); }
 .calculator .mode  { background: var(--mode); font-size: 0.85rem; }
 .calculator .key.active { outline: 2px solid #fff; }
+
+/* ================= RESPONSIVE LAYOUTS ================= */
+
+/* Grid areas (only take effect when .calculator is a grid) */
+.calculator .calc-display { grid-area: display; }
+.calculator .calc-tabs    { grid-area: tabs; }
+.calculator .calc-panel   { grid-area: panel; }
+.calculator .calc-core    { grid-area: core; }
+
+/* 1) TABLET / LARGE PORTRAIT: same stacked layout, just roomier */
+@media (min-width: 600px) and (orientation: portrait) {
+    .calculator { width: min(560px, 94vw); }
+    .calculator .key { padding: 16px 0; }
+}
+
+/* 2) PHONE LANDSCAPE: three columns, no scrolling */
+@media (orientation: landscape) and (max-height: 560px) {
+    header, footer { display: none; }
+
+    .calculator {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr 1.25fr;
+        grid-template-rows: auto 1fr;
+        grid-template-areas:
+            "display panel core"
+            "tabs    panel core";
+        column-gap: 12px;
+        width: min(980px, 98vw);
+        margin: 0.5rem auto;
+        padding: 10px;
+    }
+    .calculator .calc-display { margin-bottom: 8px; }
+    .calculator .calc-tabs    { margin-bottom: 0; align-self: start; }
+    .calculator .calc-panel   { margin-bottom: 0; align-content: start; }
+    .calculator .calc-core    { align-content: start; }
+    .calculator .calc-result  { font-size: 1.7rem; }
+    .calculator .key          { padding: 8px 0; font-size: 0.9rem; }
+    .calculator .fn,
+    .calculator .mode         { font-size: 0.8rem; }
+}
+
+/* 3) DESKTOP / TABLET LANDSCAPE: display on top, keypads side by side */
+@media (min-width: 900px) and (min-height: 561px) {
+    .calculator {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas:
+            "display display"
+            "tabs    tabs"
+            "panel   core";
+        column-gap: 16px;
+        width: min(920px, 94vw);
+        margin: 2rem auto;
+        padding: 24px;
+    }
+    .calculator .calc-result     { font-size: 3rem; }
+    .calculator .calc-expression { font-size: 1.3rem; }
+    .calculator .calc-panel      { margin-bottom: 0; align-content: start; }
+    .calculator .calc-core       { align-content: start; }
+    .calculator .key             { padding: 18px 0; font-size: 1.15rem; }
+    .calculator .fn              { font-size: 1.05rem; }
+}

@@ -1,12 +1,12 @@
 @{
     ViewData["Title"] = "CSculator";
+    ViewData["FullWidth"] = true;
 }
-
 @section Styles {
     <link rel="stylesheet" href="~/css/calculator.css" asp-append-version="true" />
 }
 
-<main class="calculator" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
+<div class="calculator" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
 
     <!-- DISPLAY -->
     <section class="calc-display">
