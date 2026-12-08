@@ -12,6 +12,19 @@ const el = {
 };
 
 const state = { expression: "", mode: "sci", angle: "deg", base: "dec" };
+const SUPERSCRIPT_CHARACTERS = {
+    "0": "⁰",
+    "1": "¹",
+    "2": "²",
+    "3": "³",
+    "4": "⁴",
+    "5": "⁵",
+    "6": "⁶",
+    "7": "⁷",
+    "8": "⁸",
+    "9": "⁹",
+    "-": "⁻",
+};
 
 // Which digits are valid in each number base
 const BASE_DIGITS = {
@@ -84,7 +97,7 @@ function setBase(base) {
 
 // ---------- DRAWING THE SCREEN ----------
 function render() {
-    el.expression.textContent = state.expression;
+    el.expression.textContent = formatExpression(state.expression);
 
     // Status chips
     el.statusMode.textContent = state.mode.toUpperCase();
@@ -106,6 +119,72 @@ function render() {
     document.querySelectorAll(".dot").forEach((key) => {
         key.disabled = state.mode === "prog";
     });
+}
+
+function formatExpression(expression) {
+    const formattedFunctions = formatFunctionCalls(expression);
+
+    return formattedFunctions.replace(/\^(\(-?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?)/g, (_, exponent) => {
+        const digits = exponent.replace(/[()]/g, "");
+        return Array.from(digits, (character) => SUPERSCRIPT_CHARACTERS[character] ?? character).join("");
+    });
+}
+
+function formatFunctionCalls(expression) {
+    let formatted = "";
+    let position = 0;
+
+    while (position < expression.length) {
+        const absoluteValuePrefix = "abs(";
+        const squareRootPrefix = "√(";
+        const isAbsoluteValue = expression.startsWith(absoluteValuePrefix, position);
+        const isSquareRoot = expression.startsWith(squareRootPrefix, position);
+
+        if (isAbsoluteValue || isSquareRoot) {
+            const prefix = isAbsoluteValue ? absoluteValuePrefix : squareRootPrefix;
+            const openPosition = position + prefix.length - 1;
+            const closePosition = findMatchingParenthesis(expression, openPosition);
+            const argumentEnd = closePosition === -1 ? expression.length : closePosition;
+            const argument = formatFunctionCalls(expression.slice(openPosition + 1, argumentEnd));
+
+            if (isAbsoluteValue) {
+                formatted += `|${argument}${closePosition === -1 ? "" : "|"}`;
+            } else {
+                const needsGrouping = /[+−×÷^]/.test(argument);
+                formatted += `√${needsGrouping ? `(${argument}${closePosition === -1 ? "" : ")"}` : argument}`;
+            }
+
+            position = closePosition === -1 ? expression.length : closePosition + 1;
+            continue;
+        }
+
+        if (expression[position] === "(") {
+            const closePosition = findMatchingParenthesis(expression, position);
+            const argumentEnd = closePosition === -1 ? expression.length : closePosition;
+            formatted += `(${formatFunctionCalls(expression.slice(position + 1, argumentEnd))}${closePosition === -1 ? "" : ")"}`;
+            position = closePosition === -1 ? expression.length : closePosition + 1;
+            continue;
+        }
+
+        formatted += expression[position];
+        position++;
+    }
+
+    return formatted;
+}
+
+function findMatchingParenthesis(expression, openPosition) {
+    let depth = 0;
+
+    for (let position = openPosition; position < expression.length; position++) {
+        if (expression[position] === "(") {
+            depth++;
+        } else if (expression[position] === ")" && --depth === 0) {
+            return position;
+        }
+    }
+
+    return -1;
 }
 
 // PROG mode: show the result in all four bases (backend fills this later)

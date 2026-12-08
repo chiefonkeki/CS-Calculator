@@ -42,7 +42,7 @@
     opacity: 0.75;
     overflow: hidden;
     white-space: nowrap;
-    direction: rtl;               /* keeps the newest input visible */
+    direction: ltr;               /* preserves expression order */
 }
 .calculator .calc-result {
     font-size: 2.2rem;
