@@ -9,8 +9,14 @@ public class CalculatorController : Controller
 
     [HttpGet]
     public IActionResult Evaluate(string? expression, string mode = "sci",
-                                  string angle = "deg", string numberBase = "dec")
+        string angle = "deg", string numberBase = "dec")
     {
+        if (mode == "prog")
+        {
+            var prog = ProgrammerMode.Evaluate(expression ?? "", numberBase);
+            return Json(new { result = prog.Result, bases = prog.Bases });
+        }
+
         string result = CalculatorEngine.Evaluate(expression ?? "", mode, angle, numberBase);
         return Json(new { result });
     }

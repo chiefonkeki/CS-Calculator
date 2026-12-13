@@ -101,7 +101,7 @@ public static class BaseConverter
         var digits = input;
         if (input.StartsWith('-'))
         {
-            if (fromBase != 10) return "A minus sign is only allowed for decimal input.";
+            if (fromBase != 10) return "Minus works in DEC only.";
             digits = input[1..];
             if (digits.Length == 0) return "Enter digits after the minus sign.";
         }
