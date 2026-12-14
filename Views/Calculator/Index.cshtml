@@ -1,148 +1,166 @@
-@{
-    ViewData["Title"] = "CSculator";
-    ViewData["FullWidth"] = true;
-}
-@section Styles {
-    <link rel="stylesheet" href="~/css/calculator.css" asp-append-version="true" />
-}
+@{ ViewData["Title"] = "CSculator"; }
+@section Styles { <link rel="stylesheet" href="~/css/calculator.css" asp-append-version="true" /> }
 
-<div class="calculator" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
-
-    <!-- DISPLAY -->
-    <section class="calc-display">
-        <div class="calc-status">
-            <span id="statusMode" class="chip">SCI</span>
-            <span id="statusAngle" class="chip">DEG</span>
-            <span id="statusBase" class="chip" hidden>DEC</span>
+<main class="calculator" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
+  <div class="calc-top">
+    <div class="lcd">
+      <div class="lcd-status"><span id="statusMode">SCIENTIFIC</span><span id="statusFlags"></span></div>
+      <div id="viewMenu" class="view-menu" hidden></div>
+      <div id="viewCalc" class="view-calc">
+        <div id="expression" class="lcd-expression"></div>
+        <div id="tableOut" class="lcd-table" hidden></div>
+        <div id="baseReadout" class="lcd-bases" hidden>
+          <div><span>HEX</span><output id="outHex">0</output></div>
+          <div><span>DEC</span><output id="outDec">0</output></div>
+          <div><span>OCT</span><output id="outOct">0</output></div>
+          <div><span>BIN</span><output id="outBin">0</output></div>
         </div>
-        <div id="expression" class="calc-expression"></div>
-        <div id="result" class="calc-result">0</div>
+        <div id="result" class="lcd-result">0</div>
+      </div>
+      <div id="viewSteps" class="view-steps" hidden>
+        <div id="stepTitle" class="step-title"></div>
+        <pre id="stepBody" class="step-body"></pre>
+        <div class="step-hint">OK ▸ next step &nbsp;·&nbsp; BACK ▸ close</div>
+      </div>
+    </div>
 
-        <!-- PROG mode only: filled in by the backend later -->
-        <div id="baseReadout" class="calc-bases" hidden>
-            <div><span>HEX</span><output id="outHex">0</output></div>
-            <div><span>DEC</span><output id="outDec">0</output></div>
-            <div><span>OCT</span><output id="outOct">0</output></div>
-            <div><span>BIN</span><output id="outBin">0</output></div>
-        </div>
+    <div class="toolbar">
+      <button data-action="menu">≡</button>
+      <button id="angleKey" data-action="angle" data-only="sci">DEG</button>
+    </div>
+
+    <div class="row-a">
+      <button class="k shift" data-action="shift">SHIFT</button>
+      <button class="k steps" data-action="steps">STEPS</button>
+      <div class="dpad">
+        <button class="up" data-nav="up">▲</button><button class="left" data-nav="left">◀</button>
+        <button class="center" data-action="ok">OK</button>
+        <button class="right" data-nav="right">▶</button><button class="down" data-nav="down">▼</button>
+      </div>
+      <button class="k f" data-action="menu">MENU</button>
+      <button class="k f" data-action="back">BACK</button>
+    </div>
+
+    <div class="grid5 row-b">
+      <button class="k f" data-insert="(">(</button>
+      <button class="k f" data-insert=")">)</button>
+      <button class="k f" data-insert=",">,</button>
+      <button class="k steps wide" data-action="ok">OK</button>
+    </div>
+  </div>
+
+  <div class="calc-keys">
+    <section class="grid5 panel" data-modes="sci">
+      <button class="k f" data-insert="sin(" data-shift="asin(" data-sl="sin⁻¹">sin</button>
+      <button class="k f" data-insert="cos(" data-shift="acos(" data-sl="cos⁻¹">cos</button>
+      <button class="k f" data-insert="tan(" data-shift="atan(" data-sl="tan⁻¹">tan</button>
+      <button class="k f" data-insert="log(" data-shift="10^" data-sl="10ˣ">log</button>
+      <button class="k f" data-insert="ln(" data-shift="e^" data-sl="eˣ">ln</button>
+      <button class="k f" data-insert="^2" data-shift="^3" data-sl="x³">x²</button>
+      <button class="k f" data-insert="√(">√</button>
+      <button class="k f" data-insert="^">xʸ</button>
+      <button class="k f" data-insert="^(-1)">x⁻¹</button>
+      <button class="k f" data-insert="abs(">|x|</button>
+      <button class="k f" data-insert="π">π</button>
+      <button class="k f" data-insert="e">e</button>
     </section>
 
-    <!-- MODE TABS (the MENU) -->
-    <nav class="calc-tabs">
-        <button class="tab active" data-action="mode" data-value="sci">SCI</button>
-        <button class="tab" data-action="mode" data-value="prog">PROG</button>
-        <button class="tab" data-action="mode" data-value="disc">DISC</button>
-    </nav>
-
-    <!-- MODE KEYPAD: SCI -->
-    <section class="calc-panel" data-panel="sci">
-        <button class="key fn" data-insert="sin(">sin</button>
-        <button class="key fn" data-insert="cos(">cos</button>
-        <button class="key fn" data-insert="tan(">tan</button>
-        <button class="key fn" data-insert="log(">log</button>
-        <button class="key fn" data-insert="ln(">ln</button>
-
-        <button class="key fn" data-insert="asin(">sin⁻¹</button>
-        <button class="key fn" data-insert="acos(">cos⁻¹</button>
-        <button class="key fn" data-insert="atan(">tan⁻¹</button>
-        <button class="key fn" data-insert="10^">10ˣ</button>
-        <button class="key fn" data-insert="e^">eˣ</button>
-
-        <button class="key fn" data-insert="^2">x²</button>
-        <button class="key fn" data-insert="√(">√</button>
-        <button class="key fn" data-insert="^">xʸ</button>
-        <button class="key fn" data-insert="^(-1)">x⁻¹</button>
-        <button class="key fn" data-insert="abs(">|x|</button>
-
-        <button class="key fn" data-insert="π">π</button>
-        <button class="key fn" data-insert="e">e</button>
-        <button class="key fn" data-insert="E">EXP</button>
-        <button class="key fn" data-insert="Ans">Ans</button>
-        <button class="key mode" data-action="angle" id="angleKey">DEG</button>
+    <section class="grid5 panel" data-modes="disc" hidden>
+      <button class="k f" data-insert="!">n!</button>
+      <button class="k f" data-insert="nCr(">nCr</button>
+      <button class="k f" data-insert="nPr(">nPr</button>
+      <button class="k f" data-insert=" mod ">mod</button>
+      <button class="k f" data-insert="gcd(">gcd</button>
+      <button class="k f" data-insert="lcm(">lcm</button>
+      <button class="k f" data-insert="abs(">|x|</button>
+      <button class="k f" data-insert="floor(">⌊x⌋</button>
+      <button class="k f" data-insert="ceil(">⌈x⌉</button>
+      <button class="k f" data-insert="log2(">log₂</button>
+      <button class="k f" data-insert="2^">2ˣ</button>
+      <button class="k f" data-insert="^2">x²</button>
+      <button class="k f" data-insert="√(">√</button>
+      <button class="k f" data-insert="^">xʸ</button>
     </section>
 
-    <!-- MODE KEYPAD: PROG -->
-    <section class="calc-panel" data-panel="prog" hidden>
-        <button class="key fn" data-insert=" AND ">AND</button>
-        <button class="key fn" data-insert=" OR ">OR</button>
-        <button class="key fn" data-insert=" XOR ">XOR</button>
-        <button class="key fn" data-insert="NOT ">NOT</button>
-        <button class="key fn" data-insert=" NAND ">NAND</button>
-
-        <button class="key fn" data-insert=" NOR ">NOR</button>
-        <button class="key fn" data-insert=" &lt;&lt; ">&lt;&lt;</button>
-        <button class="key fn" data-insert=" &gt;&gt; ">&gt;&gt;</button>
-        <button class="key fn" data-insert=" mod ">mod</button>
-        <button class="key fn" data-insert="twos(">2's</button>
-
-        <button class="key num" data-insert="A" data-digit="A">A</button>
-        <button class="key num" data-insert="B" data-digit="B">B</button>
-        <button class="key num" data-insert="C" data-digit="C">C</button>
-        <button class="key num" data-insert="D" data-digit="D">D</button>
-        <button class="key num" data-insert="E" data-digit="E">E</button>
-
-        <button class="key num" data-insert="F" data-digit="F">F</button>
-        <button class="key mode" data-action="base" data-value="bin">BIN</button>
-        <button class="key mode" data-action="base" data-value="oct">OCT</button>
-        <button class="key mode active" data-action="base" data-value="dec">DEC</button>
-        <button class="key mode" data-action="base" data-value="hex">HEX</button>
+    <section class="grid5 panel" data-modes="bin oct hex conv" hidden>
+      <button class="k f" data-insert=" AND ">AND</button>
+      <button class="k f" data-insert=" OR ">OR</button>
+      <button class="k f" data-insert=" XOR ">XOR</button>
+      <button class="k f" data-insert="NOT ">NOT</button>
+      <button class="k f" data-insert=" NAND ">NAND</button>
+      <button class="k f" data-insert=" NOR ">NOR</button>
+      <button class="k f" data-insert=" &lt;&lt; ">&lt;&lt;</button>
+      <button class="k f" data-insert=" &gt;&gt; ">&gt;&gt;</button>
+      <button class="k f" data-insert=" mod ">mod</button>
+      <button class="k f" data-insert="twos(">2's</button>
+      <button class="k n" data-insert="A" data-digit="A">A</button>
+      <button class="k n" data-insert="B" data-digit="B">B</button>
+      <button class="k n" data-insert="C" data-digit="C">C</button>
+      <button class="k n" data-insert="D" data-digit="D">D</button>
+      <button class="k n" data-insert="E" data-digit="E">E</button>
+      <button class="k n" data-insert="F" data-digit="F">F</button>
+      <button class="k f" data-action="base" data-value="bin" data-only="conv">BIN</button>
+      <button class="k f" data-action="base" data-value="oct" data-only="conv">OCT</button>
+      <button class="k f" data-action="base" data-value="dec" data-only="conv">DEC</button>
+      <button class="k f" data-action="base" data-value="hex" data-only="conv">HEX</button>
     </section>
 
-    <!-- MODE KEYPAD: DISC (discrete math) -->
-    <section class="calc-panel" data-panel="disc" hidden>
-        <button class="key fn" data-insert="!">n!</button>
-        <button class="key fn" data-insert="nCr(">nCr</button>
-        <button class="key fn" data-insert="nPr(">nPr</button>
-        <button class="key fn" data-insert=" mod ">mod</button>
-        <button class="key fn" data-insert=",">,</button>
-
-        <button class="key fn" data-insert="gcd(">gcd</button>
-        <button class="key fn" data-insert="lcm(">lcm</button>
-        <button class="key fn" data-insert="abs(">|x|</button>
-        <button class="key fn" data-insert="floor(">⌊x⌋</button>
-        <button class="key fn" data-insert="ceil(">⌈x⌉</button>
-
-        <button class="key fn" data-insert="log2(">log₂</button>
-        <button class="key fn" data-insert="2^">2ˣ</button>
-        <button class="key fn" data-insert="^2">x²</button>
-        <button class="key fn" data-insert="√(">√</button>
-        <button class="key fn" data-insert="^">xʸ</button>
-
-        <button class="key fn" data-insert="Ans">Ans</button>
-        <button class="key fn" data-insert="π">π</button>
-        <button class="key fn" data-insert="e">e</button>
-        <button class="key fn" data-insert="E">EXP</button>
-        <button class="key fn" data-insert="^(-1)">x⁻¹</button>
+    <section class="grid5 panel" data-modes="logic truth" hidden>
+      <button class="k f" data-insert=" AND ">AND</button>
+      <button class="k f" data-insert=" OR ">OR</button>
+      <button class="k f" data-insert="NOT ">NOT</button>
+      <button class="k f" data-insert=" XOR ">XOR</button>
+      <button class="k f" data-insert=" XNOR ">XNOR</button>
+      <button class="k f" data-insert=" NAND ">NAND</button>
+      <button class="k f" data-insert=" NOR ">NOR</button>
+      <button class="k f" data-insert=" → ">→</button>
+      <button class="k f" data-insert=" ↔ ">↔</button>
+      <button class="k n" data-insert="A" data-only="truth">A</button>
+      <button class="k n" data-insert="B" data-only="truth">B</button>
+      <button class="k n" data-insert="C" data-only="truth">C</button>
+      <button class="k n" data-insert="D" data-only="truth">D</button>
     </section>
 
-    <!-- CORE KEYPAD (always visible) -->
-    <section class="calc-core">
-        <button class="key num" data-insert="7" data-digit="7">7</button>
-        <button class="key num" data-insert="8" data-digit="8">8</button>
-        <button class="key num" data-insert="9" data-digit="9">9</button>
-        <button class="key clear" data-action="delete">DEL</button>
-        <button class="key clear" data-action="clear">AC</button>
-
-        <button class="key num" data-insert="4" data-digit="4">4</button>
-        <button class="key num" data-insert="5" data-digit="5">5</button>
-        <button class="key num" data-insert="6" data-digit="6">6</button>
-        <button class="key op" data-insert="×">×</button>
-        <button class="key op" data-insert="÷">÷</button>
-
-        <button class="key num" data-insert="1" data-digit="1">1</button>
-        <button class="key num" data-insert="2" data-digit="2">2</button>
-        <button class="key num" data-insert="3" data-digit="3">3</button>
-        <button class="key op" data-insert="+">+</button>
-        <button class="key op" data-insert="−">−</button>
-
-        <button class="key num" data-insert="0" data-digit="0">0</button>
-        <button class="key num dot" data-insert=".">.</button>
-        <button class="key fn" data-insert="(">(</button>
-        <button class="key fn" data-insert=")">)</button>
-        <button class="key op" data-action="equals">=</button>
+    <section class="grid5 panel" data-modes="sets" hidden>
+      <button class="k f" data-insert="{">{</button>
+      <button class="k f" data-insert="}">}</button>
+      <button class="k f" data-insert="∪">∪</button>
+      <button class="k f" data-insert="∩">∩</button>
+      <button class="k f" data-insert="∖">∖</button>
+      <button class="k f" data-insert="Δ">Δ</button>
+      <button class="k f" data-insert="′">′</button>
+      <button class="k f" data-insert="∅">∅</button>
+      <button class="k f" data-insert="n(">n( )</button>
+      <button class="k f" data-insert="P(">P( )</button>
+      <button class="k n" data-insert="A">A</button>
+      <button class="k n" data-insert="B">B</button>
+      <button class="k n" data-insert="C">C</button>
+      <button class="k n" data-insert="U">U</button>
     </section>
+
+    <section class="grid5 core">
+      <button class="k n" data-insert="7" data-digit="7">7</button>
+      <button class="k n" data-insert="8" data-digit="8">8</button>
+      <button class="k n" data-insert="9" data-digit="9">9</button>
+      <button class="k c" data-action="delete">DEL</button>
+      <button class="k c" data-action="clear">AC</button>
+      <button class="k n" data-insert="4" data-digit="4">4</button>
+      <button class="k n" data-insert="5" data-digit="5">5</button>
+      <button class="k n" data-insert="6" data-digit="6">6</button>
+      <button class="k o" data-insert="×">×</button>
+      <button class="k o" data-insert="÷">÷</button>
+      <button class="k n" data-insert="1" data-digit="1">1</button>
+      <button class="k n" data-insert="2" data-digit="2">2</button>
+      <button class="k n" data-insert="3" data-digit="3">3</button>
+      <button class="k o" data-insert="+">+</button>
+      <button class="k o" data-insert="−">−</button>
+      <button class="k n" data-insert="0" data-digit="0">0</button>
+      <button class="k n" data-insert="." data-only="sci disc">.</button>
+      <button class="k o" data-insert="E" data-only="sci disc">Exp</button>
+      <button class="k o" data-insert="Ans" data-only="sci disc">Ans</button>
+      <button class="k o" data-action="equals">=</button>
+    </section>
+  </div>
 </main>
 
-@section Scripts {
-    <script src="~/js/calculator.js" asp-append-version="true"></script>
-}
+@section Scripts { <script src="~/js/calculator.js" asp-append-version="true"></script> }
