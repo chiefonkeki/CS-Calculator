@@ -1,217 +1,458 @@
+
 const calculatorEl = document.querySelector(".calculator");
 const evaluateUrl = calculatorEl.dataset.evaluateUrl;
 
-const el = {
-    expression: document.getElementById("expression"),
-    result: document.getElementById("result"),
-    statusMode: document.getElementById("statusMode"),
-    statusAngle: document.getElementById("statusAngle"),
-    statusBase: document.getElementById("statusBase"),
-    baseReadout: document.getElementById("baseReadout"),
-    angleKey: document.getElementById("angleKey"),
-};
+const $ = (id) => document.getElementById(id);
 
-const state = { expression: "", mode: "sci", angle: "deg", base: "dec" };
-const SUPERSCRIPT_CHARACTERS = {
-    "0": "⁰",
-    "1": "¹",
-    "2": "²",
-    "3": "³",
-    "4": "⁴",
-    "5": "⁵",
-    "6": "⁶",
-    "7": "⁷",
-    "8": "⁸",
-    "9": "⁹",
-    "-": "⁻",
-};
+const MODES = [
+    { id: "sci", name: "Scientific", icon: "fx" },
+    { id: "disc", name: "Discrete", icon: "nCr" },
+    { id: "bin", name: "Binary", icon: "2" },
+    { id: "oct", name: "Octal", icon: "8" },
+    { id: "hex", name: "Hexadecimal", icon: "16" },
+    { id: "logic", name: "Logic Gates", icon: "&" },
+    { id: "truth", name: "Truth Table", icon: "T/F" },
+    { id: "sets", name: "Sets", icon: "∪" },
+    { id: "conv", name: "Base Convert", icon: "⇄" }
+];
 
-// Which digits are valid in each number base
 const BASE_DIGITS = {
     bin: "01",
     oct: "01234567",
     dec: "0123456789",
-    hex: "0123456789ABCDEF",
+    hex: "0123456789ABCDEF"
 };
 
-// ---------- CLICK HANDLING (one listener for everything) ----------
-calculatorEl.addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button || button.disabled) return;
+const state = {
+    view: "calc",
+    mode: "sci",
+    expression: "",
+    angle: "deg",
+    base: "dec",
+    shift: false,
+    menuIndex: 0,
+    steps: [],
+    stepIndex: 0
+};
 
-    // Keys that type something into the expression
-    if (button.dataset.insert !== undefined) {
-        state.expression += button.dataset.insert;
+const modeInfo = () =>
+    MODES.find((m) => m.id === state.mode);
+
+const activeBase = () => {
+    if (["bin", "oct", "hex"].includes(state.mode)) {
+        return state.mode;
+    }
+
+    return state.mode === "conv" ? state.base : "dec";
+};
+
+function allowedDigits() {
+    if (state.mode === "logic" || state.mode === "truth") {
+        return "01";
+    }
+
+    return BASE_DIGITS[activeBase()];
+}
+
+$("viewMenu").innerHTML = MODES.map((m, i) => `
+    <div class="menu-item" data-i="${i}">
+        <b>${m.icon}</b>
+        <span>${m.name}</span>
+    </div>
+`).join("");
+
+calculatorEl.addEventListener("click", (e) => {
+
+    const item = e.target.closest(".menu-item");
+
+    if (item) {
+        openMode(MODES[Number(item.dataset.i)].id);
         render();
         return;
     }
 
-    // Keys that do something
-    switch (button.dataset.action) {
-        case "clear":
-            state.expression = "";
-            el.result.textContent = "0";
-            break;
-        case "delete":
-            state.expression = state.expression.trimEnd().slice(0, -1);
-            break;
-        case "equals":
-            calculate();
-            break;
-        case "mode":
-            setMode(button.dataset.value);
-            break;
-        case "angle":
-            state.angle = state.angle === "deg" ? "rad" : "deg";
-            break;
-        case "base":
-            setBase(button.dataset.value);
-            break;
+    const button = e.target.closest("button");
+
+    if (!button || button.disabled || button.hidden) {
+        return;
     }
+
+    const d = button.dataset;
+
+    if (d.nav) {
+        navigate(d.nav);
+    }
+    else if (d.insert !== undefined) {
+        type(d);
+    }
+    else if (d.action) {
+        actions[d.action]?.(d);
+    }
+
     render();
 });
 
-// ---------- MODES ----------
-function setMode(mode) {
-    state.mode = mode;
-    state.expression = "";                 // start fresh in a new mode
-    el.result.textContent = "0";
+function type(d) {
 
-    document.querySelectorAll(".calc-panel").forEach((panel) => {
-        panel.hidden = panel.dataset.panel !== mode;
-    });
-    document.querySelectorAll(".tab").forEach((tab) => {
-        tab.classList.toggle("active", tab.dataset.value === mode);
-    });
+    if (state.view === "menu") {
+        const n = Number(d.insert);
+
+        if (n >= 1 && n <= MODES.length) {
+            openMode(MODES[n - 1].id);
+        }
+
+        return;
+    }
+
+    if (state.view !== "calc") {
+        return;
+    }
+
+    const value =
+        state.shift && d.shift !== undefined
+            ? d.shift
+            : d.insert;
+
+    state.expression += value;
+
+    state.shift = false;
 }
 
-function setBase(base) {
-    state.base = base;
-    state.expression = "";                 // digits may no longer be valid
-    el.result.textContent = "0";
+const actions = {
 
-    document.querySelectorAll('[data-action="base"]').forEach((key) => {
-        key.classList.toggle("active", key.dataset.value === base);
-    });
+    shift() {
+        state.shift = !state.shift;
+    },
+
+    menu() {
+        state.view = "menu";
+
+        state.menuIndex = MODES.findIndex(
+            (m) => m.id === state.mode
+        );
+    },
+
+    back() {
+        if (state.view === "steps") {
+            state.view = "calc";
+        }
+        else if (state.view === "calc") {
+            state.view = "menu";
+        }
+        else {
+            state.view = "calc";
+        }
+    },
+
+    ok() {
+        if (state.view === "menu") {
+            openMode(MODES[state.menuIndex].id);
+        }
+        else if (state.view === "steps") {
+            nextStep();
+        }
+        else {
+            calculate(false);
+        }
+    },
+
+    equals() {
+        if (state.view === "calc") {
+            calculate(false);
+        }
+    },
+
+    steps() {
+        if (state.view === "calc") {
+            calculate(true);
+        }
+    },
+
+    clear() {
+        if (state.view === "calc") {
+            state.expression = "";
+            $("result").textContent = "0";
+            $("tableOut").hidden = true;
+            $("baseReadout").hidden = true;
+        }
+    },
+
+    delete() {
+        if (state.view === "calc") {
+            state.expression = state.expression.slice(0, -1);
+        }
+    },
+
+    angle() {
+        state.angle =
+            state.angle === "deg" ? "rad" : "deg";
+    },
+
+    base(d) {
+        state.base = d.value;
+        state.expression = "";
+        $("result").textContent = "0";
+    }
+};
+
+function openMode(id) {
+
+    state.mode = id;
+    state.base = "dec";
+    state.expression = "";
+    state.view = "calc";
+    state.steps = [];
+    state.stepIndex = 0;
+    state.shift = false;
+
+    $("result").textContent = "0";
+    $("tableOut").hidden = true;
+    $("baseReadout").hidden = true;
 }
 
-// ---------- DRAWING THE SCREEN ----------
+function navigate(dir) {
+
+    if (state.view === "menu") {
+
+        const step = {
+            left: -1,
+            right: 1,
+            up: -3,
+            down: 3
+        }[dir];
+
+        const next = state.menuIndex + step;
+
+        if (next >= 0 && next < MODES.length) {
+            state.menuIndex = next;
+        }
+    }
+
+    else if (state.view === "steps") {
+
+        const step =
+            dir === "up" || dir === "left" ? -1 : 1;
+
+        state.stepIndex = Math.min(
+            Math.max(state.stepIndex + step, 0),
+            state.steps.length - 1
+        );
+    }
+}
+
+function nextStep() {
+
+    if (state.stepIndex < state.steps.length - 1) {
+        state.stepIndex++;
+    }
+    else {
+        state.view = "calc";
+    }
+}
+
 function render() {
-    el.expression.textContent = formatExpression(state.expression);
 
-    // Status chips
-    el.statusMode.textContent = state.mode.toUpperCase();
-    el.statusAngle.textContent = state.angle.toUpperCase();
-    el.angleKey.textContent = state.angle.toUpperCase();
-    el.statusBase.textContent = state.base.toUpperCase();
+    $("viewMenu").hidden = state.view !== "menu";
+    $("viewCalc").hidden = state.view !== "calc";
+    $("viewSteps").hidden = state.view !== "steps";
 
-    el.statusAngle.hidden = state.mode !== "sci";
-    el.statusBase.hidden = state.mode !== "prog";
-    el.baseReadout.hidden = state.mode !== "prog";
-
-    // Disable digits that are invalid in the current base (PROG only)
-    const activeBase = state.mode === "prog" ? state.base : "dec";
-    const allowed = BASE_DIGITS[activeBase];
-    document.querySelectorAll("[data-digit]").forEach((key) => {
-        key.disabled = !allowed.includes(key.dataset.digit);
+    // Highlight selected menu item.
+    document.querySelectorAll(".menu-item").forEach((m) => {
+        m.classList.toggle(
+            "sel",
+            Number(m.dataset.i) === state.menuIndex
+        );
     });
-    // Whole numbers only in PROG mode
-    document.querySelectorAll(".dot").forEach((key) => {
-        key.disabled = state.mode === "prog";
+
+
+    $("expression").textContent =
+        formatExpression(state.expression);
+
+    $("statusMode").textContent =
+        state.view === "menu"
+            ? "MENU"
+            : modeInfo().name.toUpperCase();
+
+
+    const flags = [];
+
+    if (state.shift) flags.push("S");
+
+    if (state.mode === "sci") {
+        flags.push(state.angle.toUpperCase());
+    }
+
+    if (["bin", "oct", "hex", "conv"].includes(state.mode)) {
+        flags.push(activeBase().toUpperCase());
+    }
+
+    $("statusFlags").textContent = flags.join("  ");
+
+    $("angleKey").hidden = state.mode !== "sci";
+    $("angleKey").textContent = state.angle.toUpperCase();
+    $("baseReadout").hidden =
+        !["bin", "oct", "hex", "conv"].includes(state.mode);
+
+    
+    document.querySelectorAll(".panel").forEach((panel) => {
+
+        const modes = panel.dataset.modes.split(" ");
+
+        panel.hidden = !modes.includes(state.mode);
     });
+
+    calculatorEl.querySelectorAll("[data-only]").forEach((button) => {
+
+        const modes = button.dataset.only.split(" ");
+
+        button.hidden = !modes.includes(state.mode);
+    });
+
+    const allowed = allowedDigits();
+
+    calculatorEl.querySelectorAll("[data-digit]").forEach((button) => {
+
+        button.disabled =
+            !allowed.includes(button.dataset.digit);
+    });
+
+
+    if (state.mode === "conv") {
+
+        calculatorEl.querySelectorAll(
+            '.panel[data-modes~="conv"] [data-insert]'
+        ).forEach((button) => {
+            button.hidden = true;
+        });
+    }
+
+    calculatorEl.querySelector(".shift")
+        .classList.toggle("on", state.shift);
+
+
+    calculatorEl.querySelectorAll('[data-action="base"]')
+        .forEach((button) => {
+
+            button.classList.toggle(
+                "on",
+                button.dataset.value === state.base
+            );
+        });
+
+    if (state.view === "steps" && state.steps.length) {
+
+        $("stepTitle").textContent =
+            `STEP ${state.stepIndex + 1} / ${state.steps.length}`;
+
+        $("stepBody").textContent =
+            state.steps[state.stepIndex];
+    }
 }
+
 
 function formatExpression(expression) {
-    const formattedFunctions = formatFunctionCalls(expression);
 
-    return formattedFunctions.replace(/\^(\(-?\d+(?:\.\d+)?\)|-?\d+(?:\.\d+)?)/g, (_, exponent) => {
-        const digits = exponent.replace(/[()]/g, "");
-        return Array.from(digits, (character) => SUPERSCRIPT_CHARACTERS[character] ?? character).join("");
-    });
+    return expression
+        .replaceAll("*", "×")
+        .replaceAll("/", "÷")
+        .replaceAll("-", "−");
 }
 
-function formatFunctionCalls(expression) {
-    let formatted = "";
-    let position = 0;
+function showTable(table) {
 
-    while (position < expression.length) {
-        const absoluteValuePrefix = "abs(";
-        const squareRootPrefix = "√(";
-        const isAbsoluteValue = expression.startsWith(absoluteValuePrefix, position);
-        const isSquareRoot = expression.startsWith(squareRootPrefix, position);
+    const out = $("tableOut");
 
-        if (isAbsoluteValue || isSquareRoot) {
-            const prefix = isAbsoluteValue ? absoluteValuePrefix : squareRootPrefix;
-            const openPosition = position + prefix.length - 1;
-            const closePosition = findMatchingParenthesis(expression, openPosition);
-            const argumentEnd = closePosition === -1 ? expression.length : closePosition;
-            const argument = formatFunctionCalls(expression.slice(openPosition + 1, argumentEnd));
+    out.hidden = !table;
 
-            if (isAbsoluteValue) {
-                formatted += `|${argument}${closePosition === -1 ? "" : "|"}`;
-            } else {
-                const needsGrouping = /[+−×÷^]/.test(argument);
-                formatted += `√${needsGrouping ? `(${argument}${closePosition === -1 ? "" : ")"}` : argument}`;
-            }
+    if (!table) return;
 
-            position = closePosition === -1 ? expression.length : closePosition + 1;
-            continue;
-        }
+    out.innerHTML =
+        "<table><tr>" +
+        table.headers.map((h) => `<th>${h}</th>`).join("") +
+        "</tr>" +
+        table.rows.map((r) =>
+            "<tr>" +
+            r.map((c) => `<td>${c}</td>`).join("") +
+            "</tr>"
+        ).join("") +
+        "</table>";
+}
 
-        if (expression[position] === "(") {
-            const closePosition = findMatchingParenthesis(expression, position);
-            const argumentEnd = closePosition === -1 ? expression.length : closePosition;
-            formatted += `(${formatFunctionCalls(expression.slice(position + 1, argumentEnd))}${closePosition === -1 ? "" : ")"}`;
-            position = closePosition === -1 ? expression.length : closePosition + 1;
-            continue;
-        }
+function updateBaseReadout(v) {
 
-        formatted += expression[position];
-        position++;
+    $("outHex").textContent = v.hex ?? "0";
+    $("outDec").textContent = v.dec ?? "0";
+    $("outOct").textContent = v.oct ?? "0";
+    $("outBin").textContent = v.bin ?? "0";
+}
+
+// Send calculation to the MVC controller.
+async function calculate(wantSteps) {
+
+    if (!state.expression.trim()) {
+        $("result").textContent = "Enter an expression";
+        return;
     }
 
-    return formatted;
-}
-
-function findMatchingParenthesis(expression, openPosition) {
-    let depth = 0;
-
-    for (let position = openPosition; position < expression.length; position++) {
-        if (expression[position] === "(") {
-            depth++;
-        } else if (expression[position] === ")" && --depth === 0) {
-            return position;
-        }
-    }
-
-    return -1;
-}
-
-// PROG mode: show the result in all four bases (backend fills this later)
-function updateBaseReadout(values) {
-    document.getElementById("outHex").textContent = values.hex ?? "0";
-    document.getElementById("outDec").textContent = values.dec ?? "0";
-    document.getElementById("outOct").textContent = values.oct ?? "0";
-    document.getElementById("outBin").textContent = values.bin ?? "0";
-}
-
-// ---------- TALKING TO THE C# BACKEND ----------
-async function calculate() {
     const params = new URLSearchParams({
         expression: state.expression,
         mode: state.mode,
         angle: state.angle,
-        numberBase: state.base,
+        numberBase: activeBase(),
+        steps: String(wantSteps)
     });
 
     try {
-        const response = await fetch(`${evaluateUrl}?${params}`);
+
+        const response = await fetch(
+            `${evaluateUrl}?${params.toString()}`
+        );
+
+        if (!response.ok) {
+            throw new Error("Server error");
+        }
+
         const data = await response.json();
-        el.result.textContent = data.result;
-        if (data.bases) updateBaseReadout(data.bases);
-    } catch {
-        el.result.textContent = "Error";
+
+        if (data.error) {
+            $("result").textContent = data.error;
+            showTable(null);
+            state.steps = [];
+            render();
+            return;
+        }
+
+        $("result").textContent = data.result ?? "0";
+
+        showTable(data.table);
+
+        if (data.bases) {
+            updateBaseReadout(data.bases);
+        }
+
+        state.steps = data.steps ?? [];
+
+        if (wantSteps) {
+
+            if (state.steps.length > 0) {
+                state.stepIndex = 0;
+                state.view = "steps";
+            }
+            else {
+                $("result").textContent = "No steps available";
+            }
+        }
+
     }
+    catch (error) {
+
+        console.error(error);
+
+        $("result").textContent =
+            "Calculation error";
+    }
+
+    render();
 }
 
 render();
