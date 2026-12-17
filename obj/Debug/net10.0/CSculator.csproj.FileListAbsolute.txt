@@ -133,7 +133,7 @@ C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\ob
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\scopedcss\bundle\CSculator.styles.css
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\scopedcss\projectbundle\CSculator.bundle.scp.css
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\i1z4pyf0xd-{0}-tchfgznwy8-tchfgznwy8.gz
-C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\d3njifzrll-{0}-f5i6sgz4s8-f5i6sgz4s8.gz
+C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\d3njifzrll-{0}-54xyzo69lu-54xyzo69lu.gz
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\2hxmqimx8v-{0}-ovdx5ci8oa-ovdx5ci8oa.gz
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\bak1kuw3y6-{0}-b9sayid5wm-b9sayid5wm.gz
 C:\Users\Christian Lloyd\Desktop\bruh\c#\CSCalc\CS-Calculator-Tentative-Name-\obj\Debug\net10.0\compressed\1g2eh0dl21-{0}-61n19gt1b8-61n19gt1b8.gz
