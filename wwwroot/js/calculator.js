@@ -1,138 +1,644 @@
-const calculatorEl = document.querySelector(".calculator");
-const evaluateUrl = calculatorEl.dataset.evaluateUrl;
+(function (root) {
+"use strict";
 
-const el = {
-    expression: document.getElementById("expression"),
-    result: document.getElementById("result"),
-    statusMode: document.getElementById("statusMode"),
-    statusAngle: document.getElementById("statusAngle"),
-    statusBase: document.getElementById("statusBase"),
-    baseReadout: document.getElementById("baseReadout"),
-    angleKey: document.getElementById("angleKey"),
-};
+const PREC = { "↔":1,"⇔":1, "→":2,"⇒":2, "∨":3,"↓":3, "⊕":4,"⊙":4, "∧":5,"↑":5, "⊂":6,"⊆":6,
+  "<<":7,">>":7, "+":8,"-":8,"∪":8,"∖":8,"Δ":8, "*":9,"/":9,"×":9,"÷":9,"mod":9,"∩":9, "^":10 };
+const SYNTAX = "Syntax ERROR", MATH = "Math ERROR";
 
-const state = { expression: "", mode: "sci", angle: "deg", base: "dec" };
-
-// Which digits are valid in each number base
-const BASE_DIGITS = {
-    bin: "01",
-    oct: "01234567",
-    dec: "0123456789",
-    hex: "0123456789ABCDEF",
-};
-
-// ---------- CLICK HANDLING (one listener for everything) ----------
-calculatorEl.addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button || button.disabled) return;
-
-    // Keys that type something into the expression
-    if (button.dataset.insert !== undefined) {
-        state.expression += button.dataset.insert;
-        render();
-        return;
-    }
-
-    // Keys that do something
-    switch (button.dataset.action) {
-        case "clear":
-            state.expression = "";
-            el.result.textContent = "0";
-            break;
-        case "delete":
-            state.expression = state.expression.trimEnd().slice(0, -1);
-            break;
-        case "equals":
-            calculate();
-            break;
-        case "mode":
-            setMode(button.dataset.value);
-            break;
-        case "angle":
-            state.angle = state.angle === "deg" ? "rad" : "deg";
-            break;
-        case "base":
-            setBase(button.dataset.value);
-            break;
-    }
-    render();
-});
-
-// ---------- MODES ----------
-function setMode(mode) {
-    state.mode = mode;
-    state.expression = "";                 // start fresh in a new mode
-    el.result.textContent = "0";
-
-    document.querySelectorAll(".calc-panel").forEach((panel) => {
-        panel.hidden = panel.dataset.panel !== mode;
-    });
-    document.querySelectorAll(".tab").forEach((tab) => {
-        tab.classList.toggle("active", tab.dataset.value === mode);
-    });
+function lex(src, base, noFn) {
+  const out = []; let s = src.replace(/−/g, "-"), m;
+  const num = { 2: /^[01]+/, 8: /^[0-7]+/, 16: /^[0-9A-F]+/ }[base] || /^(\d+\.?\d*|\.\d+)(E[+-]?\d+)?/;
+  while ((s = s.replace(/^\s+/, ""))) {
+    if ((m = s.match(/^(<<|>>|mod)/))) out.push({ t: "op", v: m[0] });
+    else if ((m = s.match(/^(TRU|FAL|Ans)/))) out.push({ t: "id", v: m[0] });
+    else if ((m = s.match(num))) out.push({ t: "num", v: m[0] });
+    else if (!noFn && (m = s.match(/^(?:[A-Za-z]+|Σ)(?=\()/))) out.push({ t: "fn", v: m[0] });
+    else if ((m = s.match(/^[ℤℚℝℕπ]/)) || (m = s.match(/^[A-Za-z]/))) out.push({ t: "id", v: m[0] });
+    else if ((m = s.match(/^[({\[]/))) out.push({ t: "(", set: m[0] !== "(" });
+    else if ((m = s.match(/^[)}\]]/))) out.push({ t: ")" });
+    else if ((m = s.match(/^,/))) out.push({ t: "," });
+    else if ((m = s.match(/^[↔⇔→⇒∨↓⊕⊙∧↑⊂⊆∪∖Δ∩×÷+\-*\/^!′¬≡]/))) out.push({ t: "op", v: m[0] });
+    else throw SYNTAX;
+    s = s.slice(m[0].length);
+  }
+  return out;
 }
 
-function setBase(base) {
-    state.base = base;
-    state.expression = "";                 // digits may no longer be valid
-    el.result.textContent = "0";
-
-    document.querySelectorAll('[data-action="base"]').forEach((key) => {
-        key.classList.toggle("active", key.dataset.value === base);
-    });
+function parse(toks, implicit) {
+  let p = 0;
+  const peek = () => toks[p];
+  const opnd = (t) => t && (t.t === "num" || t.t === "id" || t.t === "fn" || t.t === "(" || (t.t === "op" && t.v === "¬"));
+  function args() {
+    const a = [];
+    if (peek() && peek().t === ")") { p++; return a; }
+    do { a.push(expr(0)); } while (peek() && peek().t === "," && ++p);
+    if (!peek() || peek().t !== ")") throw SYNTAX;
+    p++; return a;
+  }
+  function primary() {
+    const t = toks[p++];
+    if (!t) throw SYNTAX;
+    if (t.t === "num" || t.t === "id") return { k: "v", v: t.v, num: t.t === "num" };
+    if (t.t === "fn") { if (!peek() || peek().t !== "(") throw SYNTAX; p++; return { k: "f", n: t.v, a: args() }; }
+    if (t.t === "(") { const a = args(); return a.length === 1 && !t.set ? { k: "g", a: a[0] } : { k: "l", a }; }
+    throw SYNTAX;
+  }
+  function unary() {
+    const t = peek();
+    if (t && t.t === "op" && (t.v === "-" || t.v === "¬")) { p++; return { k: "u", op: t.v, a: t.v === "-" ? expr(10) : unary() }; }
+    if (t && t.t === "op" && t.v === "+") { p++; return unary(); }
+    let n = primary();
+    while (peek() && peek().t === "op" && (peek().v === "!" || peek().v === "′")) n = { k: "u", op: toks[p++].v, a: n, post: 1 };
+    return n;
+  }
+  function expr(min) {
+    let l = unary();
+    for (;;) {
+      const t = peek(); if (!t) break;
+      let op;
+      if (t.t === "op" && PREC[t.v] !== undefined) op = t.v;
+      else if (implicit && opnd(t)) op = implicit;
+      else break;
+      const pr = PREC[op]; if (pr < min) break;
+      if (t.t === "op") p++;
+      l = { k: "b", op, l, r: expr(op === "^" ? pr : pr + 1) };
+    }
+    return l;
+  }
+  const tree = expr(0);
+  if (p < toks.length) throw SYNTAX;
+  return tree;
 }
 
-// ---------- DRAWING THE SCREEN ----------
+const kids = (n) => n.k === "b" ? [n.l, n.r] : n.k === "u" || n.k === "g" ? [n.a] : n.k === "l" || n.k === "f" ? n.a : [];
+const walk = (n, f) => { f(n); kids(n).forEach((c) => walk(c, f)); };
+
+/* ---- numbers (SCIENTIFIC) ---- */
+function fmtN(x, eng) {
+  if (!isFinite(x)) throw MATH;
+  if (x === 0) return "0";
+  if (eng) { const e = Math.floor(Math.log10(Math.abs(x)) / 3) * 3; return +(x / 10 ** e).toPrecision(10) + (e ? "E" + e : ""); }
+  return String(+x.toPrecision(10)).replace("e+", "E").replace("e-", "E-");
+}
+const fact = (n) => { if (n < 0 || n !== Math.floor(n) || n > 170) throw MATH; let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; };
+const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+const A2D = (r, d) => (d ? (r * 180) / Math.PI : r);
+const D2R = (x, d) => (d ? (x * Math.PI) / 180 : x);
+const FNS = {
+  sin: (x, d) => Math.sin(D2R(x, d)), cos: (x, d) => Math.cos(D2R(x, d)), tan: (x, d) => Math.tan(D2R(x, d)),
+  asin: (x, d) => A2D(Math.asin(x), d), acos: (x, d) => A2D(Math.acos(x), d), atan: (x, d) => A2D(Math.atan(x), d),
+  sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh,
+  log: Math.log10, ln: Math.log, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
+  frac: (a, b) => a / b, logb: (b, x) => Math.log(x) / Math.log(b),
+  root: (n, x) => (x < 0 && n % 2 ? -Math.pow(-x, 1 / n) : Math.pow(x, 1 / n)),
+  gcd: (...a) => a.reduce(gcd), lcm: (...a) => a.reduce((x, y) => Math.abs(x * y) / gcd(x, y)),
+  nCr: (n, r) => Math.round(fact(n) / (fact(r) * fact(n - r))), nPr: (n, r) => Math.round(fact(n) / fact(n - r)),
+};
+
+const TRIG = new Set(["sin", "cos", "tan", "asin", "acos", "atan"]);
+function evalNum(n, env, C) {
+  const f = C.fmt;
+  switch (n.k) {
+    case "v":
+      if (n.num) return parseFloat(n.v);
+      if (n.v === "π") return Math.PI;
+      if (n.v === "e") return Math.E;
+      if (n.v === "Ans") return C.ans;
+      if (n.v in env) return env[n.v];
+      throw "Variable ERROR";
+    case "g": return evalNum(n.a, env, C);
+    case "u": {
+      const a = evalNum(n.a, env, C);
+      if (n.op === "-") return -a;
+      if (n.op === "!") { const r = fact(a); C.log(`${f(a)}! = ${f(r)}`); return r; }
+      throw SYNTAX;
+    }
+    case "b": {
+      const a = evalNum(n.l, env, C), b = evalNum(n.r, env, C); let r;
+      switch (n.op) {
+        case "+": r = a + b; break;
+        case "-": r = a - b; break;
+        case "*": case "×": r = a * b; break;
+        case "/": case "÷": if (b === 0) throw MATH; r = a / b; break;
+        case "^": r = Math.pow(a, b); break;
+        case "mod": if (b === 0) throw MATH; r = ((a % b) + b) % b; break;
+        case "<<": case ">>":
+          if (!Number.isInteger(a) || !Number.isInteger(b) || b < 0 || b > 52) throw MATH;
+          r = n.op === "<<" ? a * 2 ** b : Math.trunc(a / 2 ** b); break;
+        default: throw SYNTAX;
+      }
+      C.log(`${f(a)} ${n.op} ${f(b)} = ${f(r)}`); return r;
+    }
+    case "f": {
+      if (n.n === "Σ") {                       // Σ(body, var, from, to)
+        const [body, v, lo, hi] = n.a;
+        if (!v || v.k !== "v" || v.num || !body || !lo || !hi) throw SYNTAX;
+        const a = evalNum(lo, env, C), b = evalNum(hi, env, C), quiet = { ...C, log() {} };
+        let s = 0;
+        for (let k = a; k <= b; k++) {
+          const t = evalNum(body, { ...env, [v.v]: k }, quiet); s += t;
+          C.log(`${v.v} = ${k}: term = ${f(t)}, sum = ${f(s)}`);
+        }
+        return s;
+      }
+      const fn = FNS[n.n]; if (!fn) throw SYNTAX;
+      const a = n.a.map((x) => evalNum(x, env, C)), r = TRIG.has(n.n) ? fn(a[0], C.deg) : fn(...a);
+      C.log(`${n.n}(${a.map(f).join(", ")}) = ${f(r)}`); return r;
+    }
+  }
+  throw SYNTAX;
+}
+
+const MASK = (1n << 32n) - 1n;
+function evalBig(n, B, C) {
+  const f = (v) => (v & MASK).toString(B).toUpperCase(), E = (x) => evalBig(x, B, C);
+  switch (n.k) {
+    case "v":
+      if (n.v === "Ans") return C.ans;
+      if (!n.num) throw SYNTAX;
+      return BigInt({ 2: "0b", 8: "0o", 16: "0x" }[B] + n.v);
+    case "g": return E(n.a);
+    case "u": { const a = E(n.a); if (n.op === "-") return -a; if (n.op === "¬") return ~a; throw SYNTAX; }
+    case "b": {
+      const a = E(n.l), b = E(n.r); let r;
+      switch (n.op) {
+        case "+": r = a + b; break;
+        case "-": r = a - b; break;
+        case "*": case "×": r = a * b; break;
+        case "/": case "÷": if (!b) throw MATH; r = a / b; break;
+        case "mod": if (!b) throw MATH; r = a % b; break;
+        case "∧": r = a & b; break;   case "∨": r = a | b; break;   case "⊕": r = a ^ b; break;
+        case "⊙": r = ~(a ^ b); break; case "↑": r = ~(a & b); break; case "↓": r = ~(a | b); break;
+        case "<<": if (b < 0n || b > 63n) throw MATH; r = a << b; break;
+        case ">>": if (b < 0n || b > 63n) throw MATH; r = a >> b; break;
+        default: throw SYNTAX;
+      }
+      C.log(`${f(a)} ${n.op} ${f(b)} = ${f(r)}`); return r;
+    }
+  }
+  throw SYNTAX;
+}
+
+function evalBool(n, env, log) {
+  const T = (x) => (x ? "TRU" : "FAL");
+  switch (n.k) {
+    case "v":
+      if (n.num) { if (n.v === "0" || n.v === "1") return +n.v; throw SYNTAX; }
+      if (n.v === "TRU") return 1;
+      if (n.v === "FAL") return 0;
+      if (n.v in env) return env[n.v];
+      throw "Variable ERROR";
+    case "g": return evalBool(n.a, env, log);
+    case "u": {
+      if (n.op !== "¬" && n.op !== "′") throw SYNTAX;
+      const a = evalBool(n.a, env, log), r = a ? 0 : 1;
+      log && log(`NOT ${T(a)} = ${T(r)}`); return r;
+    }
+    case "b": {
+      const a = evalBool(n.l, env, log), b = evalBool(n.r, env, log);
+      const r = { "∧": a & b, "∨": a | b, "⊕": a ^ b, "⊙": 1 - (a ^ b), "↑": 1 - (a & b), "↓": 1 - (a | b),
+                  "→": (1 - a) | b, "⇒": (1 - a) | b, "↔": 1 - (a ^ b), "⇔": 1 - (a ^ b) }[n.op];
+      if (r === undefined) throw SYNTAX;
+      log && log(`${T(a)} ${n.op} ${T(b)} = ${T(r)}`); return r;
+    }
+  }
+  throw SYNTAX;
+}
+
+function sop(names, rows) {
+  const n = names.length, steps = [];
+  const ones = [...new Set(rows.filter((r) => r[n] === 1).map((r) => r.slice(0, n).join("")))];
+  if (!ones.length) return { expr: "S = 0", steps: ["No row has S = 1", "S = 0"] };
+  const lit = (t) => t.split("").map((c, i) => (c === "-" ? "" : names[i] + (c === "0" ? "'" : ""))).join("") || "1";
+  steps.push("Rows where S = 1:\n" + ones.map((t) => `${t} → ${lit(t)}`).join("\n"));
+  steps.push("S = " + ones.map(lit).join(" + "));
+  let cur = ones, pass = 0;
+  for (;;) {
+    const used = new Set(), next = new Set();
+    for (let i = 0; i < cur.length; i++) for (let j = i + 1; j < cur.length; j++) {
+      const a = cur[i], b = cur[j]; let d = -1, ok = true;
+      for (let k = 0; k < n; k++) if (a[k] !== b[k]) { if (d >= 0 || a[k] === "-" || b[k] === "-") { ok = false; break; } d = k; }
+      if (ok && d >= 0) { next.add(a.slice(0, d) + "-" + a.slice(d + 1)); used.add(a); used.add(b); }
+    }
+    if (!next.size) break;
+    cur = [...new Set([...cur.filter((t) => !used.has(t)), ...next])];
+    steps.push(`Combine pass ${++pass}:\n` + cur.map(lit).join(" + "));
+  }
+  cur.sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+  const expr = "S = " + cur.map(lit).join(" + ");
+  steps.push(expr);
+  return { expr, steps };
+}
+
+/* ---- Sets ---- */
+const NSN = ["", "ℕ", "ℤ", "ℚ", "ℝ"], NS = { "ℕ": 1, "ℤ": 2, "ℚ": 3, "ℝ": 4 };
+const inNS = (r, x) => { const v = Number(x); return x !== "" && !isNaN(v) && (r >= 3 || (Number.isInteger(v) && (r === 2 || v >= 0))); };
+const cmpEl = (a, b) => { const x = Number(a), y = Number(b); return !isNaN(x) && !isNaN(y) ? x - y : a < b ? -1 : a > b ? 1 : 0; };
+const mk = (arr) => [...new Set(arr)].sort(cmpEl);
+const showSet = (s) => s.bool !== undefined ? (s.bool ? "TRU" : "FAL") : s.num !== undefined ? String(s.num)
+  : s.ns ? NSN[s.ns] : s.length ? "(" + s.join(",") + ")" : "∅";
+
+function evalSet(n, C) {
+  const E = (x) => evalSet(x, C), bad = () => { throw MATH; };
+  switch (n.k) {
+    case "v": if (NS[n.v]) return { ns: NS[n.v] }; if (n.v === "U") return C.U; return [n.v];
+    case "g": return n.a.k === "v" && !NS[n.a.v] && n.a.v !== "U" ? [n.a.v] : E(n.a);
+    case "l": return mk(n.a.map((x) => (x.k === "v" ? x.v
+      : x.k === "u" && x.op === "-" && x.a.k === "v" && x.a.num ? "-" + x.a.v : showSet(E(x)))));
+    case "u": {
+      if (n.op !== "′") throw SYNTAX;
+      const a = E(n.a); if (!Array.isArray(a)) bad();
+      const r = C.U.filter((x) => !a.includes(x)); C.log(`${showSet(a)}′ = ${showSet(r)}`); return r;
+    }
+    case "f": {
+      const a = n.a.length === 1 ? E(n.a[0]) : bad(); let r;
+      if (n.n === "n") r = { num: Array.isArray(a) ? a.length : "∞" };
+      else if (n.n === "P") {
+        if (!Array.isArray(a) || a.length > 10) bad();
+        const subs = []; for (let m = 0; m < 1 << a.length; m++) subs.push(showSet(a.filter((_, i) => m >> i & 1)));
+        r = mk(subs);
+      } else throw SYNTAX;
+      C.log(`${n.n}(${showSet(a)}) = ${showSet(r)}`); return r;
+    }
+    case "b": {
+      const a = E(n.l), b = E(n.r), A = Array.isArray(a), Bq = Array.isArray(b); let r;
+      switch (n.op) {
+        case "∪": r = A && Bq ? mk([...a, ...b]) : !A && !Bq ? { ns: Math.max(a.ns, b.ns) } : bad(); break;
+        case "∩": r = A && Bq ? a.filter((x) => b.includes(x)) : !A && !Bq ? { ns: Math.min(a.ns, b.ns) }
+                    : A ? a.filter((x) => inNS(b.ns, x)) : b.filter((x) => inNS(a.ns, x)); break;
+        case "∖": if (!A) bad(); r = Bq ? a.filter((x) => !b.includes(x)) : a.filter((x) => !inNS(b.ns, x)); break;
+        case "Δ": if (!A || !Bq) bad(); r = mk([...a.filter((x) => !b.includes(x)), ...b.filter((x) => !a.includes(x))]); break;
+        case "×": if (!A || !Bq) bad(); r = mk(a.flatMap((x) => b.map((y) => `(${x},${y})`))); break;
+        case "⊂": case "⊆": {
+          const strict = n.op === "⊂";
+          r = { bool: A && Bq ? a.every((x) => b.includes(x)) && (!strict || b.length > a.length)
+                : A ? a.every((x) => inNS(b.ns, x)) : Bq ? false : strict ? a.ns < b.ns : a.ns <= b.ns };
+          break;
+        }
+        default: throw SYNTAX;
+      }
+      C.log(`${showSet(a)} ${n.op} ${showSet(b)} = ${showSet(r)}`); return r;
+    }
+  }
+  throw SYNTAX;
+}
+
+function solve(src, mode, o) {
+  o = o || {};
+  const steps = [], log = (s) => steps.push(s);
+
+  if (mode === "sci") {
+    const C = { deg: o.deg !== false, ans: Number(o.ans) || 0, log, fmt: (x) => fmtN(x, false) };
+    const m = src.match(/^(.+?)≡(.+?)\s*mod\s*(.+)$/);                   // a ≡ b mod n
+    if (m) {
+      const [a, b, n] = [1, 2, 3].map((i) => evalNum(parse(lex(m[i]), "*"), {}, C));
+      if (!n) throw MATH;
+      const ok = (((a - b) % n) + n) % n === 0;
+      log(`(${C.fmt(a)} − ${C.fmt(b)}) mod ${C.fmt(n)} = ${C.fmt((((a - b) % n) + n) % n)}`);
+      return { result: ok ? "TRU" : "FAL", steps };
+    }
+    const r = evalNum(parse(lex(src), "*"), {}, C);
+    return { result: fmtN(r, o.eng), steps, ans: String(r) };
+  }
+
+  const B = { bin: 2, oct: 8, hex: 16 }[mode];
+  if (B) {
+    let ans = 0n; try { ans = BigInt(Math.trunc(Number(o.ans))); } catch (e) { /* keep 0 */ }
+    const v = evalBig(parse(lex(src, B), null), B, { log, ans }) & MASK, name = { 2: "BIN", 8: "OCT", 16: "HEX" };
+    log(`Result = ${v} (decimal)`);
+    for (let q = v; q > 0n; q /= BigInt(B)) log(`${q} ÷ ${B} = ${q / BigInt(B)} remainder ${(q % BigInt(B)).toString(B).toUpperCase()}`);
+    log(`Read the remainders upward → ${v.toString(B).toUpperCase()}`);
+    const sub = [10, 16, 8, 2].filter((b) => b !== B).map((b) => ({ 10: "DEC", 16: "HEX", 8: "OCT", 2: "BIN" }[b] + " " + v.toString(b).toUpperCase())).join("  ");
+    return { result: v.toString(B).toUpperCase(), steps, sub, ans: String(v) };
+  }
+
+  if (mode === "logic" || mode === "ttable") {
+    const toks = lex(src, 0, true).map((t) => (t.t === "op" ? { ...t, v: { "+": "∨", "*": "∧", "×": "∧" }[t.v] || t.v } : t));
+    const ast = parse(toks, "∧"), vars = [];
+    walk(ast, (n) => { if (n.k === "v" && !n.num && !["TRU", "FAL"].includes(n.v) && !vars.includes(n.v)) vars.push(n.v); });
+    vars.sort();
+    if (!vars.length) { const r = evalBool(ast, {}, log); return { result: r ? "TRU" : "FAL", steps, ans: String(r) }; }
+    if (vars.length > 6) throw "Too many variables";
+    const rows = [];
+    for (let i = 0; i < 1 << vars.length; i++) {
+      const env = {}; vars.forEach((v, j) => (env[v] = (i >> (vars.length - 1 - j)) & 1));
+      rows.push([...vars.map((v) => env[v]), evalBool(ast, env)]);
+    }
+    const s = sop(vars, rows);
+    return {
+      result: "", sub: s.expr, ans: "0",
+      table: { head: [...vars, src.replace(/\s+/g, "")], rows: rows.map((r) => r.map(String)) },
+      steps: [`Variables: ${vars.join(", ")}  →  ${rows.length} rows`, "Output column: " + rows.map((r) => r[vars.length]).join(""), ...s.steps],
+    };
+  }
+
+  if (mode === "sets") {
+    const ast = parse(lex(src).map((t) => (t.t === "op" && t.v === "*" ? { ...t, v: "×" } : t)), null), el = [];
+    walk(ast, (n) => { if (n.k === "v" && !NS[n.v] && n.v !== "U") el.push(n.v); });
+    const r = evalSet(ast, { U: mk(el), log });
+    return { result: showSet(r), steps };
+  }
+  throw SYNTAX;
+}
+root.CSEngine = { solve, sop, lex, parse };
+
+if (typeof document === "undefined" || !document.getElementById("calc")) return;
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const MENU = [
+  { n: "SETS", m: "sets" }, { n: "T - TABLE", m: "ttable" }, { n: "BINARY", m: "bin" }, { n: "OCTAL", m: "oct" },
+  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "SCIENTIFIC", m: "sci" },
+  { n: "TABLE INSERT", m: "tin" }, { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
+];
+const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
+const S = {
+  view: "calc", mode: "sets", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true,
+  result: "", sub: "", table: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
+  menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
+  log: [], logIdx: 0, logTop: 0,
+};
+/* screens form a stack so ◀ / down can always return to the previous one */
+function go(v) { if (S.view !== v) S.stack.push(S.view); S.view = v; }
+function back() { S.view = S.stack.pop() || "calc"; }
+function home() { S.stack = []; S.view = "calc"; }
+
+const BX = '<i class="bx"></i>';
+const G = {
+  frac: '<span class="fr"><i class="bx sm"></i><i class="bar"></i><i class="bx sm"></i></span>',
+  sqrt: `√${BX}`, cbrt: `<sup>3</sup>√${BX}`,
+  sq: `${BX}<sup>2</sup>`, cube: `${BX}<sup>3</sup>`,
+  pow: `${BX}<i class="bx sp"></i>`, root: `<i class="bx sp"></i>√${BX}`,
+  sub: `${BX}<i class="bx bs"></i>`, card: `|${BX}|`,
+  pset: `P(${BX})`, bar: '<i class="ln"></i>',
+  cross: '<svg class="x" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 1 19 13M19 1 1 13"/></svg>',
+  fact: `${BX}!`,
+  ncr: '(<span class="nr"><i>n</i><i>r</i></span>)', npr: '(<span class="nr"><i>n</i><i>P</i></span>)',
+  tbl: `${BX}<i class="vb"></i>${BX}`,
+  eqv: '<span class="t3"><i></i><i></i><i></i></span>',
+};
+const T = (s) => esc(s);
+const SERIF = (s) => `<span class="sf">${s}</span>`;
+
+const RIGHT = [
+  [G.frac,"frac("], [G.sqrt,"sqrt(",G.cbrt,"cbrt("], [G.sq,"^2",G.cube,"^3"], ["log","log(","10ˣ","10^"], ["Ln","ln(","eˣ","e^"],
+  ["(","("], [")",")",",",","], [G.pow,"^",G.root,"root("], ["sin","sin(","sin⁻¹","asin("], ["cos","cos(","cos⁻¹","acos("],
+  ["∪","∪"], ["∩","∩"], [G.sub,"∖","Δ","Δ"], ["hyp",null,null,null,"hyp"], ["tan","tan(","tan⁻¹","atan("],
+  ["⊂","⊂","⊆","⊆"], [G.card,"n("], [SERIF("U"),"U"], [SERIF("Z"),"ℤ"], [SERIF("Q"),"ℚ"],
+  [G.pset,"P("], [G.bar,"′"], [G.cross,"×"], [SERIF("R"),"ℝ"], [SERIF("N"),"ℕ"],
+  ["~–’","¬",null,null,null,"tl"], ["∧","∧","⊕","⊕"], ["∨","∨","⊙","⊙"], ["TRU","TRU"], ["FAL","FAL"],
+  ["↑","↑","↓","↓"], ["→","→","⇒","⇒"], ["↔","↔","⇔","⇔"], ["RCL",null,"π","π","rcl"], ["ENG",null,"e","e","eng"],
+  [G.fact,"!"], [G.ncr,"nCr(",G.npr,"nPr("], [G.tbl,null,null,null,"table"], [G.eqv,"≡"], ["mod"," mod "],
+  ["⌊","floor(","⌈","ceil("], ["⌋",")","⌉",")"], ["Σ","Σ("], ["GCD","gcd("], ["LCM","lcm("],
+];
+const HTML_LABEL = new Set(Object.values(G));
+const lbl = (s) => (s == null ? "" : HTML_LABEL.has(s) || s.startsWith("<span") ? s : T(s));
+const PAD = [
+  ["7","7","X"], ["8","8","Y"], ["9","9","Z"], ["DEL",null,null,"del"], ["AC",null,null,"ac"],
+  ["4","4","D"], ["5","5","E"], ["6","6","F"], ["*","*",null,null,"wh"], ["/","/",null,null,"wh"],
+  ["1","1","A"], ["2","2","B"], ["3","3","C"], ["+","+",null,null,"wh"], ["-","-",null,null,"wh"],
+  ["EXP","E"], ["0","0","S"], [".","."], ["ANS","Ans",null,null,"wh"], ["=",null,null,"eq","wh"],
+];
+const DEF = {
+  shift: { act: "shift" }, alpha: { act: "alpha" }, mode: { act: "menu" }, hist: { act: "hist", si: ">>", ai: "<<" },
+  calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" },
+  up: { act: "up" }, down: { act: "down" }, left: { act: "left" }, right: { act: "right" }, ok: { act: "ok" },
+};
+$("#keys").innerHTML = RIGHT.map((k, i) => {
+  DEF["r" + i] = { i: k[1], si: k[3], act: k[4] };
+  const cls = ["rk", k[3] ? "hs" : "", k[5] || ""].join(" ").trim();
+  return `<button class="${cls}" data-k="r${i}"><b class="a">${lbl(k[0])}</b>${k[3] ? `<b class="s">${lbl(k[2])}</b>` : ""}</button>`;
+}).join("");
+$("#pad").innerHTML = PAD.map((k, i) => {
+  DEF["n" + i] = { i: k[1], letter: k[2], act: k[3] };
+  return `<button class="nk ${k[4] || ""} ${k[2] ? "hl" : ""}" data-k="n${i}"><b class="a">${esc(k[0])}</b>${k[2] ? `<b class="l">${k[2]}</b>` : ""}</button>`;
+}).join("");
+
+/* ---- editing helpers ---- */
+const DEL_TOKEN = /(?:asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|logb|log|ln|sqrt|cbrt|root|abs|frac|floor|ceil|gcd|lcm|nCr|nPr)\($|Ans$|TRU$|FAL$| mod $|.$/;
+const FWD_TOKEN = /^(?:(?:asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|logb|log|ln|sqrt|cbrt|root|abs|frac|floor|ceil|gcd|lcm|nCr|nPr)\(|Ans|TRU|FAL| mod |.)/;
+function moveCursor(dir) {
+  if (S.done) { S.done = false; S.result = ""; S.sub = ""; S.table = null; S.pos = S.buf.length; }
+  if (dir < 0) { const m = S.buf.slice(0, S.pos).match(DEL_TOKEN); if (m) S.pos -= m[0].length; }
+  else { const m = S.buf.slice(S.pos).match(FWD_TOKEN); if (m) S.pos += m[0].length; }
+}
+const isNumMode = () => ["sci", "bin", "oct", "hex"].includes(S.mode);
+
+function type(t) {
+  if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
+  if (S.view === "menu") { if (/^[1-9]$/.test(t) && MENU[t - 1]) choose(t - 1); return; }
+  if (S.view === "size") return sizeType(t);
+  if (S.view === "grid") return gridType(t);
+  if (S.view !== "calc") return;
+  if (S.mode === "sets" && t === "*") t = "×";
+  if (S.done) {
+    S.done = false;
+    S.buf = isNumMode() && /^[+\-*\/^×÷∧∨⊕⊙↑↓∪∩∖<>!′ ]/.test(t) ? "Ans" : "";
+    S.pos = S.buf.length; S.result = ""; S.sub = ""; S.table = null;
+  }
+  S.buf = S.buf.slice(0, S.pos) + t + S.buf.slice(S.pos);
+  S.pos += t.length;
+}
+
+function sizeType(t) {
+  if (/^\d$/.test(t)) { if (S.fresh) { S.size = ""; S.fresh = false; } if (S.size.length < 7) S.size += t; }
+  else if (["×", "*", "x"].includes(t) && /\d$/.test(S.size) && !/x/.test(S.size)) { S.fresh = false; S.size += " x "; }
+}
+function gridType(t) {
+  const v = t === "TRU" ? "1" : t === "FAL" ? "0" : t;
+  if (!/^[01]$/.test(v)) return;
+  S.grid[S.gr][S.gc] = v;
+  if (++S.gc >= S.grid[0].length) { S.gc = 0; if (S.gr < S.grid.length - 1) S.gr++; }
+}
+function sizeDims() {
+  const m = S.size.match(/^(\d+)\s*x\s*(\d+)$/i);
+  return m ? { r: +m[1], c: +m[2] } : null;
+}
+function confirmSize() {
+  const d = sizeDims();
+  if (!d || d.r < 1 || d.r > 8 || d.c < 2 || d.c > 8) { S.sizeErr = true; return; }
+  S.sizeErr = false;
+  S.grid = Array.from({ length: d.r }, () => Array(d.c).fill(""));
+  S.gr = S.gc = 0; go("grid");
+}
+function solveGrid(withSteps) {
+  const c = S.grid[0].length, names = Array.from({ length: c - 1 }, (_, i) => "ABCDEFG"[i]);
+  const s = sop(names, S.grid.map((r) => r.map((x) => (x === "1" ? 1 : 0))));
+  Object.assign(S, { buf: `${S.grid.length} x ${c} table`, pos: 0, result: s.expr, sub: "", table: null, steps: s.steps, si: 0, done: true });
+  S.pos = S.buf.length; home(); if (withSteps) go("steps");
+}
+function openSize() { S.size = "3 x 3"; S.fresh = true; S.sizeErr = false; go("size"); }
+
+function run(withSteps) {
+  if (S.view !== "calc" || !S.buf.trim()) return;
+  let out;
+  try { out = solve(S.buf, S.mode, { deg: S.deg, ans: S.ans, eng: S.eng }); }
+  catch (e) { out = { result: typeof e === "string" ? e : SYNTAX, steps: [], err: true }; }
+  Object.assign(S, { result: out.result, sub: out.sub || "", table: out.table || null, steps: out.steps, si: 0, done: true });
+  if (out.ans != null) S.ans = out.ans;
+  if (!out.err) {
+    S.hist.push(S.buf); S.hi = S.hist.length;
+    S.log.unshift({ e: S.buf, r: out.result, m: S.mode });
+    if (S.log.length > 50) S.log.pop();
+  }
+  if (withSteps) { if (out.steps.length) go("steps"); else S.sub = "No steps for this one"; }
+}
+
+function choose(i) {
+  const m = MENU[i].m;
+  if (m === "tin") return openSize();
+  if (m === "ang") S.deg = !S.deg;
+  else Object.assign(S, { mode: m, buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
+  home();
+}
+function menuMove(d) {
+  S.menuIdx = (S.menuIdx + d + MENU.length) % MENU.length;
+  if (S.menuIdx < S.menuTop) S.menuTop = S.menuIdx;
+  if (S.menuIdx >= S.menuTop + 3) S.menuTop = S.menuIdx - 2;
+}
+function openHist() {
+  if (S.view === "hist") return back();
+  S.logIdx = 0; S.logTop = 0; go("hist");
+}
+function histMove(d) {
+  if (!S.log.length) return;
+  S.logIdx = Math.max(0, Math.min(S.log.length - 1, S.logIdx + d));
+  if (S.logIdx < S.logTop) S.logTop = S.logIdx;
+  if (S.logIdx >= S.logTop + 3) S.logTop = S.logIdx - 2;
+}
+function recallHist() {
+  const it = S.log[S.logIdx]; if (!it) return back();
+  Object.assign(S, { mode: it.m, buf: it.e, pos: it.e.length, result: "", sub: "", table: null, steps: [], done: false });
+  home();
+}
+function confirm() {
+  if (S.view === "hist") return recallHist();
+  if (S.view === "menu") choose(S.menuIdx);
+  else if (S.view === "size") confirmSize();
+  else if (S.view === "grid") solveGrid(false);
+  else if (S.view === "steps") { if (S.si < S.steps.length - 1) S.si++; else back(); }
+  else run(false);
+}
+function scrollTable(d) { const t = $("#lcd .tb"); if (t) t.scrollTop += d * 18; }
+
+const ACT = {
+  shift() { S.shift = !S.shift; }, alpha() { S.alpha = !S.alpha; }, hyp() { S.hyp = !S.hyp; },
+  menu() {
+    if (S.view === "menu") return back();
+    go("menu"); S.menuIdx = Math.max(0, MENU.findIndex((x) => x.m === S.mode)); S.menuTop = Math.max(0, Math.min(S.menuIdx, MENU.length - 3));
+  },
+  eq: confirm, ok: confirm,
+  calc() { if (S.view === "calc") run(false); else if (S.view === "grid") solveGrid(false); },
+  iter() { if (S.view === "calc") run(true); else if (S.view === "grid") solveGrid(true); },
+  table: openSize, hist: openHist,
+  eng() { S.eng = !S.eng; if (S.view === "calc" && S.done && S.mode === "sci") run(false); },
+  rcl() { if (S.view === "calc" && S.hist.length) { S.buf = S.hist[S.hist.length - 1]; S.pos = S.buf.length; S.done = false; S.result = ""; S.sub = ""; S.table = null; } },
+  del() {
+    if (S.view === "calc") { S.done = false; const b = S.buf.slice(0, S.pos), a = b.replace(DEL_TOKEN, ""); S.buf = a + S.buf.slice(S.pos); S.pos = a.length; }
+    else if (S.view === "size") { S.fresh = false; S.size = S.size.replace(/( x |.)$/, ""); }
+    else if (S.view === "grid") S.grid[S.gr][S.gc] = "";
+  },
+  ac() {
+    if (S.view === "calc") Object.assign(S, { buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
+    else home();
+  },
+  up() {
+    if (S.view === "menu") menuMove(-1);
+    else if (S.view === "hist") histMove(-1);
+    else if (S.view === "grid") S.gr = Math.max(0, S.gr - 1);
+    else if (S.view === "calc") { if (S.table) scrollTable(-1); else if (S.hi > 0) { S.hi--; S.buf = S.hist[S.hi]; S.pos = S.buf.length; S.done = false; S.result = ""; } }
+  },
+  down() {
+    if (S.view === "menu") menuMove(1);
+    else if (S.view === "hist") histMove(1);
+    else if (S.view === "steps") back();
+    else if (S.view === "grid") S.gr = Math.min(S.grid.length - 1, S.gr + 1);
+    else if (S.view === "calc") { if (S.table) scrollTable(1); else if (S.hi < S.hist.length - 1) { S.hi++; S.buf = S.hist[S.hi]; S.pos = S.buf.length; S.done = false; S.result = ""; } }
+  },
+  left() {
+    if (S.view === "calc") moveCursor(-1);
+    else if (S.view === "steps" && S.si > 0) S.si--;
+    else if (S.view === "grid" && S.gc > 0) S.gc--;
+    else back();
+  },
+  right() {
+    if (S.view === "menu") choose(S.menuIdx);
+    else if (S.view === "hist") recallHist();
+    else if (S.view === "steps") S.si = Math.min(S.steps.length - 1, S.si + 1);
+    else if (S.view === "grid") S.gc = Math.min(S.grid[0].length - 1, S.gc + 1);
+    else if (S.view === "calc") moveCursor(1);
+  },
+};
+
+function press(id) {
+  const d = DEF[id]; if (!d) return;
+  const sh = S.shift, lt = S.shift || S.alpha;
+  let text = d.i, act = d.act;
+  if (d.letter && lt) { text = d.letter; act = null; }
+  else if (sh && d.si != null) { text = d.si; act = null; }
+  else if (S.alpha && d.ai != null) { text = d.ai; act = null; }
+  if (act !== "shift") S.shift = false;
+  if (act) ACT[act]();
+  else if (text != null) type(text);
+  render();
+}
+
+function tableHTML(t) {
+  return `<div class="tb"><table><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>` +
+    t.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + "</table></div>";
+}
 function render() {
-    el.expression.textContent = state.expression;
+  const calc = $("#calc");
+  calc.classList.toggle("sh", S.shift); calc.classList.toggle("lt", S.shift || S.alpha);
+  $('[data-k="shift"]').classList.toggle("on", S.shift); $('[data-k="alpha"]').classList.toggle("on", S.alpha);
 
-    // Status chips
-    el.statusMode.textContent = state.mode.toUpperCase();
-    el.statusAngle.textContent = state.angle.toUpperCase();
-    el.angleKey.textContent = state.angle.toUpperCase();
-    el.statusBase.textContent = state.base.toUpperCase();
+  const nm = mname(S.mode), label = typeof nm === "function" ? nm() : nm;
+  const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD")].filter(Boolean).join(" ");
+  $("#calc").dataset.mode = label;
+  let h = flags ? `<span class="tag">${esc(flags)}</span>` : "";
 
-    el.statusAngle.hidden = state.mode !== "sci";
-    el.statusBase.hidden = state.mode !== "prog";
-    el.baseReadout.hidden = state.mode !== "prog";
-
-    // Disable digits that are invalid in the current base (PROG only)
-    const activeBase = state.mode === "prog" ? state.base : "dec";
-    const allowed = BASE_DIGITS[activeBase];
-    document.querySelectorAll("[data-digit]").forEach((key) => {
-        key.disabled = !allowed.includes(key.dataset.digit);
+  if (S.view === "menu") {
+    h += '<div class="mh">MENU</div>';
+    MENU.slice(S.menuTop, S.menuTop + 3).forEach((m, i) => {
+      const n = typeof m.n === "function" ? m.n() : m.n;
+      h += `<div class="mi${S.menuTop + i === S.menuIdx ? " sel" : ""}">${esc(n)}</div>`;
     });
-    // Whole numbers only in PROG mode
-    document.querySelectorAll(".dot").forEach((key) => {
-        key.disabled = state.mode === "prog";
+    h += (S.menuTop > 0 ? '<span class="ar up">▲</span>' : "") + (S.menuTop + 3 < MENU.length ? '<span class="ar dn">▼</span>' : "");
+  } else if (S.view === "hist") {
+    h += '<div class="mh">HISTORY</div>';
+    if (!S.log.length) h += '<div class="mi">No computations yet</div>';
+    S.log.slice(S.logTop, S.logTop + 3).forEach((it, i) => {
+      h += `<div class="mi hi${S.logTop + i === S.logIdx ? " sel" : ""}"><span>${esc(it.e)}</span><b>${esc(it.r)}</b></div>`;
     });
+    h += (S.logTop > 0 ? '<span class="ar up">▲</span>' : "") + (S.logTop + 3 < S.log.length ? '<span class="ar dn">▼</span>' : "");
+  } else if (S.view === "steps") {
+    const txt = S.steps[S.si] || "", small = txt.split("\n").length > 3 || txt.length > 60;
+    h += `<div class="sth">STEP ${S.si + 1}</div><div class="sb${small ? " small" : ""}">${esc(txt)}</div><span class="pl">◀</span><span class="pr">▶</span>`;
+  } else if (S.view === "size") {
+    const d = sizeDims() || { r: 3, c: 3 }, r = Math.min(d.r, 8), c = Math.min(d.c, 8);
+    let g = '<rect x="2" y="2" width="36" height="36"/>';
+    for (let i = 1; i < r; i++) g += `<line x1="2" x2="38" y1="${2 + (36 * i) / r}" y2="${2 + (36 * i) / r}"/>`;
+    for (let i = 1; i < c; i++) g += `<line y1="2" y2="38" x1="${2 + (36 * i) / c}" x2="${2 + (36 * i) / c}"/>`;
+    h += `<div class="ex">${esc(S.size)}<i class="cur"></i></div><div class="sub">${S.sizeErr ? "rows 1-8, columns 2-8 (e.g. 2 x 3)" : ""}</div><svg class="pv" viewBox="0 0 40 40">${g}</svg>`;
+  } else if (S.view === "grid") {
+    const c = S.grid[0].length, names = [...Array.from({ length: c - 1 }, (_, i) => "ABCDEFG"[i]), "S"];
+    h += `<table class="gt"><tr>${names.map((n) => `<th>${n}</th>`).join("")}</tr>` +
+      S.grid.map((row, i) => `<tr>${row.map((v, j) => `<td class="${i === S.gr && j === S.gc ? "act" : ""}">${v || "&nbsp;"}</td>`).join("")}</tr>`).join("") + "</table>";
+  } else {
+    const ex = esc(S.buf.slice(0, S.pos)) + '<i class="cur"></i>' + esc(S.buf.slice(S.pos));
+    h += `<div class="ex">${ex}</div>`;
+    if (S.table) h += tableHTML(S.table);
+    if (S.result) h += `<div class="rs${S.result.length > 14 ? " long" : ""}">${esc(S.result)}</div>`;
+    h += S.table || S.result || S.sub ? `<div class="sub">${esc(S.sub)}</div>` : "";
+  }
+  $("#lcd").innerHTML = h;
 }
 
-// PROG mode: show the result in all four bases (backend fills this later)
-function updateBaseReadout(values) {
-    document.getElementById("outHex").textContent = values.hex ?? "0";
-    document.getElementById("outDec").textContent = values.dec ?? "0";
-    document.getElementById("outOct").textContent = values.oct ?? "0";
-    document.getElementById("outBin").textContent = values.bin ?? "0";
-}
-
-// ---------- TALKING TO THE C# BACKEND ----------
-async function calculate() {
-    const params = new URLSearchParams({
-        expression: state.expression,
-        mode: state.mode,
-        angle: state.angle,
-        numberBase: state.base,
-    });
-
-    try {
-        const response = await fetch(`${evaluateUrl}?${params}`);
-        const data = await response.json();
-        el.result.textContent = data.result;
-        if (data.bases) updateBaseReadout(data.bases);
-    } catch {
-        el.result.textContent = "Error";
-    }
-}
+$("#calc").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.k) press(b.dataset.k); });
+const KEYMAP = { Enter: "n19", "=": "n19", Backspace: "n3", Escape: "n4", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+  "(": "r5", ")": "r6" };
+PAD.forEach((k, i) => { if (/^[0-9.+\-*\/]$/.test(k[0])) KEYMAP[k[0]] = "n" + i; });
+document.addEventListener("keydown", (e) => { const id = KEYMAP[e.key]; if (id && !e.ctrlKey && !e.metaKey) { e.preventDefault(); press(id); } });
 
 render();
+})(typeof window !== "undefined" ? window : globalThis);
