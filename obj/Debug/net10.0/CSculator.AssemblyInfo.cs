@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("CSculator")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f3006e8a54a11b309eddb5e666dac9815fa9ab33")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cf3c411ca70830deedd58594a81acbe2963bcbc9")]
 [assembly: System.Reflection.AssemblyProductAttribute("CSculator")]
 [assembly: System.Reflection.AssemblyTitleAttribute("CSculator")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

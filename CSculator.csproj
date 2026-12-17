@@ -13,4 +13,8 @@
     <None Remove="CSculator.Tests\**" />
 </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Moq" Version="4.21.0" />
+  </ItemGroup>
+
 </Project>
