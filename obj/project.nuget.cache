@@ -1,8 +1,11 @@
 {
   "version": 2,
-  "dgSpecHash": "4JCSkK6/rfY=",
+  "dgSpecHash": "a2WNe1YfORo=",
   "success": true,
-  "projectFilePath": "C:\\Users\\reign\\CS-Calculator-Tentative-Name-\\CSculator.csproj",
-  "expectedPackageFiles": [],
+  "projectFilePath": "C:\\Users\\Christian Lloyd\\Desktop\\bruh\\c#\\CSCalc\\CS-Calculator-Tentative-Name-\\CSculator.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Christian Lloyd\\.nuget\\packages\\castle.core\\5.2.1\\castle.core.5.2.1.nupkg.sha512",
+    "C:\\Users\\Christian Lloyd\\.nuget\\packages\\moq\\4.21.0\\moq.4.21.0.nupkg.sha512"
+  ],
   "logs": []
 }
