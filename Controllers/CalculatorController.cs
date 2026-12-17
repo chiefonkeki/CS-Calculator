@@ -1,15 +1,12 @@
-
-using Microsoft.AspNetCore.Mvc;
 using CSculator.Services;
+using CSculator.Services.Sets;
+using Microsoft.AspNetCore.Mvc;
 
 namespace CSculator.Controllers;
 
-public class CalculatorController : Controller
+public class CalculatorController(ICalculator calculator, ISetCalculator setCalculator) : Controller
 {
-    public IActionResult Index()
-    {
-        return View();
-    }
+    public IActionResult Index() => View();
 
     [HttpGet]
     public IActionResult Evaluate(
@@ -19,79 +16,44 @@ public class CalculatorController : Controller
         string numberBase = "dec",
         bool steps = false)
     {
-        expression ??= "";
-
         if (string.IsNullOrWhiteSpace(expression))
         {
-            return Json(new
-            {
-                result = "0",
-                bases = (object?)null,
-                table = (object?)null,
-                steps = new List<string>(),
-                error = "Please enter an expression."
-            });
+            return Reply(result: "0", error: "Please enter an expression.");
         }
 
         try
         {
-            // Binary, Octal, and Hexadecimal modes
-            if (mode == "bin" || mode == "oct" || mode == "hex")
+            return mode switch
             {
-                var prog = ProgrammerMode.Evaluate(
-                    expression,
-                    numberBase
-                );
-
-                return Json(new
-                {
-                    result = prog.Result,
-                    bases = prog.Bases,
-                    table = (object?)null,
-                    steps = new List<string>(),
-                    error = (string?)null
-                });
-            }
-
-            // Scientific mode
-            if (mode == "sci")
-            {
-                string result = CalculatorEngine.Evaluate(
-                    expression,
-                    mode,
-                    angle,
-                    numberBase
-                );
-
-                return Json(new
-                {
-                    result,
-                    bases = (object?)null,
-                    table = (object?)null,
-                    steps = new List<string>(),
-                    error = (string?)null
-                });
-            }
-
-            return Json(new
-            {
-                result = "Not supported yet",
-                bases = (object?)null,
-                table = (object?)null,
-                steps = new List<string>(),
-                error = $"The {mode} calculator mode is not implemented yet."
-            });
+                "bin" or "oct" or "hex" => EvaluateProgrammer(expression, numberBase),
+                "sci" => Reply(calculator.Evaluate(expression)),
+                "sets" => Reply(setCalculator.Evaluate(expression)),
+                _ => Reply(
+                    result: "Not supported yet",
+                    error: $"The {mode} calculator mode is not implemented yet.")
+            };
         }
         catch (Exception ex)
         {
-            return Json(new
-            {
-                result = "Error",
-                bases = (object?)null,
-                table = (object?)null,
-                steps = new List<string>(),
-                error = ex.Message
-            });
+            return Reply(result: "Error", error: ex.Message);
         }
     }
+
+    private IActionResult EvaluateProgrammer(string expression, string numberBase)
+    {
+        var prog = ProgrammerMode.Evaluate(expression, numberBase);
+        return Reply(prog.Result, bases: prog.Bases);
+    }
+
+    // Builds the JSON shape the front end expects. Steps are not produced by
+    // the current engine, so the list is always empty.
+    private JsonResult Reply(string result, object? bases = null, string? error = null) =>
+        Json(new
+        {
+            result,
+            bases,
+            table = (object?)null,
+            steps = Array.Empty<string>(),
+            error
+        });
 }

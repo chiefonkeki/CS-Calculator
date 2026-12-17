@@ -1,7 +1,18 @@
+using CSculator.Services;
+using CSculator.Services.Library;
+using CSculator.Services.Parsing;
+using CSculator.Services.Sets;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+
+// Calculator services. They are stateless, so one instance can be shared.
+builder.Services.AddSingleton<ITokenizer, Tokenizer>();
+builder.Services.AddSingleton<IMathLibrary, StandardMathLibrary>();
+builder.Services.AddSingleton<ICalculator, Calculator>();
+builder.Services.AddSingleton<ISetCalculator, SetCalculator>();
 
 var app = builder.Build();
 
