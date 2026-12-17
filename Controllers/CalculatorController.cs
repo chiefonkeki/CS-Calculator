@@ -1,10 +1,11 @@
 using CSculator.Services;
 using CSculator.Services.Sets;
 using Microsoft.AspNetCore.Mvc;
+using CSculator.Services.Discrete;
 
 namespace CSculator.Controllers;
 
-public class CalculatorController(ICalculator calculator, ISetCalculator setCalculator) : Controller
+public class CalculatorController(ICalculator calculator, ISetCalculator setCalculator, IDiscreteCalculator discreteCalculator) : Controller
 {
     public IActionResult Index() => View();
 
@@ -28,6 +29,7 @@ public class CalculatorController(ICalculator calculator, ISetCalculator setCalc
                 "bin" or "oct" or "hex" => EvaluateProgrammer(expression, numberBase),
                 "sci" => Reply(calculator.Evaluate(expression)),
                 "sets" => Reply(setCalculator.Evaluate(expression)),
+                "disc" => Reply(discreteCalculator.Evaluate(expression)),
                 _ => Reply(
                     result: "Not supported yet",
                     error: $"The {mode} calculator mode is not implemented yet.")

@@ -4,6 +4,7 @@ using CSculator.Services.Sets;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Xunit;
+using CSculator.Services.Discrete;
 
 namespace CSculator.Tests;
 
@@ -12,7 +13,7 @@ public class CalculatorControllerTests
     [Fact]
     public void Empty_expression_returns_error()
     {
-        var controller = new CalculatorController(Mock.Of<ICalculator>(), Mock.Of<ISetCalculator>());
+        var controller = new CalculatorController(Mock.Of<ICalculator>(), Mock.Of<ISetCalculator>(), Mock.Of<IDiscreteCalculator>());
 
         var json = Assert.IsType<JsonResult>(controller.Evaluate(expression: "   "));
 
@@ -25,7 +26,8 @@ public class CalculatorControllerTests
         var calc = new Mock<ICalculator>();
         calc.Setup(c => c.Evaluate("2+3")).Returns("5");
         var setCalc = new Mock<ISetCalculator>();
-        var controller = new CalculatorController(calc.Object, setCalc.Object);
+        var discreteCalc = new Mock<IDiscreteCalculator>();
+        var controller = new CalculatorController(calc.Object, setCalc.Object, discreteCalc.Object);
 
         var json = Assert.IsType<JsonResult>(controller.Evaluate("2+3", mode: "sci"));
 
@@ -36,7 +38,7 @@ public class CalculatorControllerTests
     [Fact]
     public void Unimplemented_mode_returns_not_supported()
     {
-        var controller = new CalculatorController(Mock.Of<ICalculator>(), Mock.Of<ISetCalculator>());
+        var controller = new CalculatorController(Mock.Of<ICalculator>(), Mock.Of<ISetCalculator>(), Mock.Of<IDiscreteCalculator>());
 
         var json = Assert.IsType<JsonResult>(controller.Evaluate("2+3", mode: "stats"));
 
