@@ -5,6 +5,8 @@ using CSculator.Services.Sets;
 using CSculator.Services.Discrete;
 using CSculator.Services.NumTheory;
 using CSculator.Services.Logic;
+using CSculator.Data;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +22,10 @@ builder.Services.AddSingleton<IDiscreteCalculator, DiscreteCalculator>();
 builder.Services.AddSingleton<INumTheoryCalculator, NumTheoryCalculator>();
 builder.Services.AddSingleton<ILogicCalculator, LogicCalculator>();
 builder.Services.AddSingleton<ITruthTableCalculator, TruthTableCalculator>();
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IClientIdProvider, ClientIdProvider>();
 
 var app = builder.Build();
 
