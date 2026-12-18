@@ -6,7 +6,7 @@ namespace CSculator.Tests;
 
 public class SetCalculatorTests
 {
-    private readonly ISetCalculator _calculator = new SetCalculator();
+    private readonly ISetCalculator _calculator = new SetCalculator(new SetMemory());
 
     [Theory]
     [InlineData("{1, 2, 3} ∪ {3, 4}", "{1, 2, 3, 4}")]
