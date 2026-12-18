@@ -5,10 +5,12 @@ namespace CSculator.Services.NumTheory;
 public sealed class NumTheoryParser
 {
     private readonly List<Token> _tokens;
+    private readonly List<string>? _steps;
 
-    public NumTheoryParser(List<Token> tokens)
+    public NumTheoryParser(List<Token> tokens, List<string>? steps = null)
     {
         _tokens = tokens;
+        _steps = steps;
     }
 
     public string Parse()
@@ -27,7 +29,7 @@ public sealed class NumTheoryParser
                 long.Parse(_tokens[0].Text),
                 long.Parse(_tokens[2].Text)
             };
-            return NumTheoryOperations.Execute("mod", infixArgs).ToString();
+            return NumTheoryOperations.Execute("mod", infixArgs, _steps).ToString();
         }
 
         // Function form: name(arg, arg, ...)
@@ -57,6 +59,6 @@ public sealed class NumTheoryParser
             }
         }
 
-        return NumTheoryOperations.Execute(_tokens[0].Text, args).ToString();
+        return NumTheoryOperations.Execute(_tokens[0].Text, args, _steps).ToString();
     }
 }

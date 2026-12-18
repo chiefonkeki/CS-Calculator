@@ -42,7 +42,7 @@ public class CalculatorController(
                 "sets" => Reply(setCalculator.Evaluate(expression)),
                 "dec" or "bin" or "oct" or "hex" => EvaluateProgrammer(expression, mode),
                 "disc" => EvaluateDiscrete(expression),
-                "numtheory" => Reply(numTheory.Evaluate(expression)),
+                "numtheory" => EvaluateNumTheory(expression),
                 "logic" => EvaluateLogic(expression),
                 "truth" => EvaluateTruthTable(expression),
                 _ => Reply(
@@ -80,6 +80,12 @@ public class CalculatorController(
     private IActionResult EvaluateDiscrete(string expression)
     {
         var outcome = discrete.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateNumTheory(string expression)
+    {
+        var outcome = numTheory.EvaluateWithSteps(expression);
         return Reply(outcome.Result, steps: outcome.Steps);
     }
 
