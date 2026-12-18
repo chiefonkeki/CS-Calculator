@@ -1,7 +1,7 @@
 (function (root) {
 "use strict";
 
-const PREC = { "↔":1,"⇔":1, "→":2,"⇒":2, "∨":3,"↓":3, "⊕":4,"⊙":4, "∧":5,"↑":5, "⊂":6,"⊆":6,
+const PREC = { "↔":1,"⇔":1, "→":2,"⇒":2, "∨":3,"↓":3, "⊕":4,"⊙":4, "∧":5,"↑":5, "⊂":6,"⊆":6,"∈":6,"∉":6,
   "<<":7,">>":7, "+":8,"-":8,"∪":8,"∖":8,"Δ":8, "*":9,"/":9,"×":9,"÷":9,"mod":9,"∩":9, "^":10 };
 const SYNTAX = "Syntax ERROR", MATH = "Math ERROR";
 
@@ -17,9 +17,8 @@ function lex(src, base, noFn) {
     else if ((m = s.match(/^[({\[]/))) out.push({ t: "(", set: m[0] !== "(" });
     else if ((m = s.match(/^[)}\]]/))) out.push({ t: ")" });
     else if ((m = s.match(/^,/))) out.push({ t: "," });
-    else if ((m = s.match(/^[↔⇔→⇒∨↓⊕⊙∧↑⊂⊆∪∖Δ∩×÷+\-*\/^!′¬≡]/))) out.push({ t: "op", v: m[0] });
-    else throw SYNTAX;
-    s = s.slice(m[0].length);
+    else if ((m = s.match(/^[∀∃]/))) out.push({ t: "q", v: m[0] });
+    else if ((m = s.match(/^[↔⇔→⇒∨↓⊕⊙∧↑⊂⊆∈∉∪∖Δ∩×÷+\-*\/^!′¬≡]/))) out.push({ t: "op", v: m[0] });    s = s.slice(m[0].length);
   }
   return out;
 }
@@ -27,8 +26,7 @@ function lex(src, base, noFn) {
 function parse(toks, implicit) {
   let p = 0;
   const peek = () => toks[p];
-  const opnd = (t) => t && (t.t === "num" || t.t === "id" || t.t === "fn" || t.t === "(" || (t.t === "op" && t.v === "¬"));
-  function args() {
+  const opnd = (t) => t && (t.t === "num" || t.t === "id" || t.t === "fn" || t.t === "(" || t.t === "q" || (t.t === "op" && t.v === "¬"));  function args() {
     const a = [];
     if (peek() && peek().t === ")") { p++; return a; }
     do { a.push(expr(0)); } while (peek() && peek().t === "," && ++p);
@@ -45,6 +43,12 @@ function parse(toks, implicit) {
   }
   function unary() {
     const t = peek();
+    if (t && t.t === "q") {
+    p++;
+    const v = toks[p++];
+    if (!v || v.t !== "id") throw SYNTAX;
+    return { k: "q", q: t.v, v: v.v, a: unary() };
+}
     if (t && t.t === "op" && (t.v === "-" || t.v === "¬")) { p++; return { k: "u", op: t.v, a: t.v === "-" ? expr(10) : unary() }; }
     if (t && t.t === "op" && t.v === "+") { p++; return unary(); }
     let n = primary();
@@ -70,8 +74,17 @@ function parse(toks, implicit) {
   return tree;
 }
 
-const kids = (n) => n.k === "b" ? [n.l, n.r] : n.k === "u" || n.k === "g" ? [n.a] : n.k === "l" || n.k === "f" ? n.a : [];
+const kids = (n) => n.k === "b" ? [n.l, n.r] : n.k === "u" || n.k === "g" || n.k === "q" ? [n.a] : n.k === "l" || n.k === "f" ? n.a : [];
 const walk = (n, f) => { f(n); kids(n).forEach((c) => walk(c, f)); };
+
+function freeVars(n, bound, out) {
+  if (n.k === "v") {
+    if (!n.num && !["TRU", "FAL"].includes(n.v) && !bound.has(n.v) && !out.includes(n.v)) out.push(n.v);
+  }
+  else if (n.k === "q") freeVars(n.a, new Set([...bound, n.v]), out);
+  else kids(n).forEach((c) => freeVars(c, bound, out));
+  return out;
+}
 
 /* ---- numbers (SCIENTIFIC) ---- */
 function fmtN(x, eng) {
@@ -179,6 +192,42 @@ function evalBig(n, B, C) {
   throw SYNTAX;
 }
 
+
+function evalBool(n, env, log) {
+  const T = (x) => (x ? "TRU" : "FAL");
+  switch (n.k) {
+    case "v":
+      if (n.num) { if (n.v === "0" || n.v === "1") return +n.v; throw SYNTAX; }
+      if (n.v === "TRU") return 1;
+      if (n.v === "FAL") return 0;
+      if (n.v in env) return env[n.v];
+      throw "Variable ERROR";
+    case "g": return evalBool(n.a, env, log);
+    case "q": {
+     const r0 = evalBool(n.a, { ...env, [n.v]: 0 }, null);
+     const r1 = evalBool(n.a, { ...env, [n.v]: 1 }, null);
+     const r = n.q === "∀" ? r0 & r1 : r0 | r1;
+
+  log && log(`${n.q}${n.v}: ${n.v}=FAL → ${T(r0)}, ${n.v}=TRU → ${T(r1)}  ⇒  ${T(r)}`);
+  return r;
+}
+    case "u": {
+      if (n.op !== "¬" && n.op !== "′") throw SYNTAX;
+      const a = evalBool(n.a, env, log), r = a ? 0 : 1;
+      log && log(`NOT ${T(a)} = ${T(r)}`); return r;
+    }
+    case "b": {
+      const a = evalBool(n.l, env, log), b = evalBool(n.r, env, log);
+      const r = { "∧": a & b, "∨": a | b, "⊕": a ^ b, "⊙": 1 - (a ^ b), "↑": 1 - (a & b), "↓": 1 - (a | b),
+                  "→": (1 - a) | b, "⇒": (1 - a) | b, "↔": 1 - (a ^ b), "⇔": 1 - (a ^ b) }[n.op];
+      if (r === undefined) throw SYNTAX;
+      log && log(`${T(a)} ${n.op} ${T(b)} = ${T(r)}`); return r;
+    }
+  }
+  throw SYNTAX;
+}
+
+
 function sop(names, rows) {
   const n = names.length, steps = [];
   const ones = [...new Set(rows.filter((r) => r[n] === 1).map((r) => r.slice(0, n).join("")))];
@@ -235,8 +284,20 @@ function evalSet(n, C) {
       C.log(`${n.n}(${showSet(a)}) = ${showSet(r)}`); return r;
     }
     case "b": {
-      const a = E(n.l), b = E(n.r), A = Array.isArray(a), Bq = Array.isArray(b); let r;
-      switch (n.op) {
+  const isMem = n.op === "∈" || n.op === "∉";
+  const negNum = (x) => x.k === "u" && x.op === "-" && x.a.k === "v" && x.a.num;
+  const a = isMem && negNum(n.l) ? ["-" + n.l.a.v] : E(n.l);
+  const b = E(n.r);
+  const A = Array.isArray(a), Bq = Array.isArray(b);
+  let r;
+  switch (n.op) {
+        case "∈": case "∉": {
+  if (!A) bad();
+  const el = n.l.k === "l" ? showSet(a) : a.length === 1 ? a[0] : showSet(a);
+  const has = Bq ? b.includes(el) : inNS(b.ns, el);
+  r = { bool: n.op === "∈" ? has : !has };
+  break;
+}
         case "∪": r = A && Bq ? mk([...a, ...b]) : !A && !Bq ? { ns: Math.max(a.ns, b.ns) } : bad(); break;
         case "∩": r = A && Bq ? a.filter((x) => b.includes(x)) : !A && !Bq ? { ns: Math.min(a.ns, b.ns) }
                     : A ? a.filter((x) => inNS(b.ns, x)) : b.filter((x) => inNS(a.ns, x)); break;
@@ -285,6 +346,27 @@ function solve(src, mode, o) {
     const sub = [10, 16, 8, 2].filter((b) => b !== B).map((b) => ({ 10: "DEC", 16: "HEX", 8: "OCT", 2: "BIN" }[b] + " " + v.toString(b).toUpperCase())).join("  ");
     return { result: v.toString(B).toUpperCase(), steps, sub, ans: String(v) };
   }
+
+  if (mode === "logic" || mode === "ttable") {
+    const toks = lex(src, 0, true).map((t) => (t.t === "op" ? { ...t, v: { "+": "∨", "*": "∧", "×": "∧" }[t.v] || t.v } : t));
+    const ast = parse(toks, "∧"), vars = [];
+    freeVars(ast, new Set(), vars);
+    vars.sort();
+    if (!vars.length) { const r = evalBool(ast, {}, log); return { result: r ? "TRU" : "FAL", steps, ans: String(r) }; }
+    if (vars.length > 6) throw "Too many variables";
+    const rows = [];
+    for (let i = 0; i < 1 << vars.length; i++) {
+      const env = {}; vars.forEach((v, j) => (env[v] = (i >> (vars.length - 1 - j)) & 1));
+      rows.push([...vars.map((v) => env[v]), evalBool(ast, env)]);
+    }
+    const s = sop(vars, rows);
+    return {
+      result: "", sub: s.expr, ans: "0",
+      table: { head: [...vars, src.replace(/\s+/g, "")], rows: rows.map((r) => r.map(String)) },
+      steps: [`Variables: ${vars.join(", ")}  →  ${rows.length} rows`, "Output column: " + rows.map((r) => r[vars.length]).join(""), ...s.steps],
+    };
+  }
+
 
   if (mode === "sets") {
     const ast = parse(lex(src).map((t) => (t.t === "op" && t.v === "*" ? { ...t, v: "×" } : t)), null), el = [];
