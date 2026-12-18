@@ -1,25 +1,29 @@
 @{
     ViewData["Title"] = "CSculator";
-    Layout = "_CalculatorLayout";
+    ViewData["Standalone"] = true;
+    ViewData["BodyClass"] = "calc-page";
+    ViewData["FullWidth"] = true;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/calculator.css" asp-append-version="true" />
 }
 
+@Html.AntiForgeryToken()
+
 <main class="stage">
-    <div class="calc" id="calc">
+    <div class="calc" id="calc" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
 
         <section class="left" aria-label="Display and number pad">
             <div class="lcd" id="lcd" role="status" aria-live="polite"></div>
 
             <div class="ctl">
-                <button class="pill shift" style="grid-column:1;grid-row:1" data-k="shift">SHIFT</button>
-                <button class="pill alpha" style="grid-column:2;grid-row:1" data-k="alpha">ALPHA</button>
+                <button class="pill shift" data-k="shift" style="grid-column:1;grid-row:1">SHIFT</button>
+                <button class="pill alpha" data-k="alpha" style="grid-column:2;grid-row:1">ALPHA</button>
                 <button class="pill mode-k" data-k="mode">MODE</button>
                 <button class="pill shr-k hs" data-k="hist" aria-label="History"><b class="a">HIST</b><b class="s">&gt;&gt;</b></button>
-                <button class="pill" style="grid-column:1;grid-row:2" data-k="calc">CALC</button>
-                <button class="pill" style="grid-column:2;grid-row:2" data-k="iter">ITER</button>
+                <button class="pill" data-k="calc" style="grid-column:1;grid-row:2">CALC</button>
+                <button class="pill" data-k="iter" style="grid-column:2;grid-row:2">ITER</button>
                 <button class="pill inv-k" data-k="inv" aria-label="Inverse"><b><i class="bx"></i><sup>-1</sup></b></button>
                 <button class="pill logb-k" data-k="logb" aria-label="Log base"><b>Log<i class="bx bs"></i></b></button>
 

@@ -1,0 +1,72 @@
+@model IEnumerable<CSculator.Models.CalculationHistory>
+@{
+    ViewData["Title"] = "History";
+
+    var modeNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sets"] = "Sets",
+        ["ttable"] = "Truth Table",
+        ["truth"] = "Truth Table",
+        ["dec"] = "Decimal",
+        ["bin"] = "Binary",
+        ["oct"] = "Octal",
+        ["hex"] = "Hexadecimal",
+        ["logic"] = "Logic Gates",
+        ["disc"] = "Discrete",
+        ["numtheory"] = "Number Theory",
+        ["sci"] = "Scientific"
+    };
+
+    string ModeLabel(string mode) =>
+        modeNames.TryGetValue(mode, out var label) ? label : mode;
+}
+
+<h1>History</h1>
+
+<p><a asp-controller="Calculator" asp-action="Index">Back to calculator</a></p>
+
+@if (!Model.Any())
+{
+    <p>No calculations yet.</p>
+}
+else
+{
+    <form asp-action="ClearAll" method="post" onsubmit="return confirm('Delete all history?');">
+        <button type="submit" class="btn btn-outline-danger mb-3">Clear all</button>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Mode</th>
+                    <th>Expression</th>
+                    <th>Result</th>
+                    <th>Note</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model)
+                {
+                    <tr>
+                        <td>@item.CreatedAt.ToLocalTime().ToString("g")</td>
+                        <td>@ModeLabel(item.Mode)</td>
+                        <td class="text-break">@item.Expression</td>
+                        <td class="text-break">@(item.Result.Length > 100 ? item.Result[..100] + "…" : item.Result)</td>
+                        <td class="text-break">@item.Note</td>
+                        <td class="text-nowrap">
+                            <a asp-controller="Calculator" asp-action="Index" asp-route-mode="@item.Mode" asp-route-expr="@item.Expression" class="btn btn-sm btn-outline-secondary">Open</a>
+                            <a asp-action="Edit" asp-route-id="@item.Id" class="btn btn-sm btn-outline-primary">Note</a>
+                            <form asp-action="Delete" asp-route-id="@item.Id" method="post" class="d-inline"
+                                  onsubmit="return confirm('Delete this entry?');">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

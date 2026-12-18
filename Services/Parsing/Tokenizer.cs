@@ -67,6 +67,7 @@ public sealed class Tokenizer : ITokenizer
         {
             '(' => (new Token(TokenKind.LeftParen, "("), start + 1),
             ')' => (new Token(TokenKind.RightParen, ")"), start + 1),
+            ',' => (new Token(TokenKind.Comma, ","), start + 1),
             _ => throw new FormatException($"Unexpected character '{c}'.")
         };
     }
