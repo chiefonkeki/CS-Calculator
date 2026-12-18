@@ -18,7 +18,9 @@ function lex(src, base, noFn) {
     else if ((m = s.match(/^[)}\]]/))) out.push({ t: ")" });
     else if ((m = s.match(/^,/))) out.push({ t: "," });
     else if ((m = s.match(/^[∀∃]/))) out.push({ t: "q", v: m[0] });
-    else if ((m = s.match(/^[↔⇔→⇒∨↓⊕⊙∧↑⊂⊆∈∉∪∖Δ∩×÷+\-*\/^!′¬≡]/))) out.push({ t: "op", v: m[0] });    s = s.slice(m[0].length);
+    else if ((m = s.match(/^[↔⇔→⇒∨↓⊕⊙∧↑⊂⊆∈∉∪∖Δ∩×÷+\-*\/^!′¬≡]/))) out.push({ t: "op", v: m[0] });
+    else throw SYNTAX;
+    s = s.slice(m[0].length);
   }
   return out;
 }
@@ -26,7 +28,8 @@ function lex(src, base, noFn) {
 function parse(toks, implicit) {
   let p = 0;
   const peek = () => toks[p];
-  const opnd = (t) => t && (t.t === "num" || t.t === "id" || t.t === "fn" || t.t === "(" || t.t === "q" || (t.t === "op" && t.v === "¬"));  function args() {
+  const opnd = (t) => t && (t.t === "num" || t.t === "id" || t.t === "fn" || t.t === "(" || t.t === "q" || (t.t === "op" && t.v === "¬"));
+  function args() {
     const a = [];
     if (peek() && peek().t === ")") { p++; return a; }
     do { a.push(expr(0)); } while (peek() && peek().t === "," && ++p);
@@ -44,11 +47,11 @@ function parse(toks, implicit) {
   function unary() {
     const t = peek();
     if (t && t.t === "q") {
-    p++;
-    const v = toks[p++];
-    if (!v || v.t !== "id") throw SYNTAX;
-    return { k: "q", q: t.v, v: v.v, a: unary() };
-}
+      p++;
+      const v = toks[p++];
+      if (!v || v.t !== "id") throw SYNTAX;
+      return { k: "q", q: t.v, v: v.v, a: unary() };
+    }
     if (t && t.t === "op" && (t.v === "-" || t.v === "¬")) { p++; return { k: "u", op: t.v, a: t.v === "-" ? expr(10) : unary() }; }
     if (t && t.t === "op" && t.v === "+") { p++; return unary(); }
     let n = primary();
@@ -86,7 +89,6 @@ function freeVars(n, bound, out) {
   return out;
 }
 
-/* ---- numbers (SCIENTIFIC) ---- */
 function fmtN(x, eng) {
   if (!isFinite(x)) throw MATH;
   if (x === 0) return "0";
@@ -217,10 +219,9 @@ function evalBig(n, B, C) {
   throw SYNTAX;
 }
 
-
 function solveBase(src, mode, o, log) {
   const B = { bin: 2, oct: 8, dec: 10, hex: 16 }[mode], c = cfgOf(o), C = { log, cfg: c, over: false, ans: 0n };
-  try { C.ans = BigInt(Math.trunc(Number(o.ans))); } catch (e) { /* keep 0 */ }
+  try { C.ans = BigInt(Math.trunc(Number(o.ans))); } catch (e) { }
   const v = evalBig(parse(lex(src, B), null), B, C), w = v & c.mask;
   const show = (b) => (b === 10 ? v.toString() : w.toString(b).toUpperCase());
   const main = B === 2 ? show(2).padStart(c.bits, "0") : show(B);
@@ -235,7 +236,6 @@ function solveBase(src, mode, o, log) {
   return { result: main, sub, ans: String(v), ovf: C.over };
 }
 
-
 function evalBool(n, env, log) {
   const T = (x) => (x ? "TRU" : "FAL");
   switch (n.k) {
@@ -247,13 +247,12 @@ function evalBool(n, env, log) {
       throw "Variable ERROR";
     case "g": return evalBool(n.a, env, log);
     case "q": {
-     const r0 = evalBool(n.a, { ...env, [n.v]: 0 }, null);
-     const r1 = evalBool(n.a, { ...env, [n.v]: 1 }, null);
-     const r = n.q === "∀" ? r0 & r1 : r0 | r1;
-
-  log && log(`${n.q}${n.v}: ${n.v}=FAL → ${T(r0)}, ${n.v}=TRU → ${T(r1)}  ⇒  ${T(r)}`);
-  return r;
-}
+      const r0 = evalBool(n.a, { ...env, [n.v]: 0 }, null);
+      const r1 = evalBool(n.a, { ...env, [n.v]: 1 }, null);
+      const r = n.q === "∀" ? r0 & r1 : r0 | r1;
+      log && log(`${n.q}${n.v}: ${n.v}=FAL → ${T(r0)}, ${n.v}=TRU → ${T(r1)}  ⇒  ${T(r)}`);
+      return r;
+    }
     case "u": {
       if (n.op !== "¬" && n.op !== "′") throw SYNTAX;
       const a = evalBool(n.a, env, log), r = a ? 0 : 1;
@@ -269,7 +268,6 @@ function evalBool(n, env, log) {
   }
   throw SYNTAX;
 }
-
 
 function sop(names, rows) {
   const n = names.length, steps = [];
@@ -296,7 +294,6 @@ function sop(names, rows) {
   return { expr, steps };
 }
 
-/* ---- Sets ---- */
 const NSN = ["", "ℕ", "ℤ", "ℚ", "ℝ"], NS = { "ℕ": 1, "ℤ": 2, "ℚ": 3, "ℝ": 4 };
 const inNS = (r, x) => { const v = Number(x); return x !== "" && !isNaN(v) && (r >= 3 || (Number.isInteger(v) && (r === 2 || v >= 0))); };
 const cmpEl = (a, b) => { const x = Number(a), y = Number(b); return !isNaN(x) && !isNaN(y) ? x - y : a < b ? -1 : a > b ? 1 : 0; };
@@ -327,20 +324,20 @@ function evalSet(n, C) {
       C.log(`${n.n}(${showSet(a)}) = ${showSet(r)}`); return r;
     }
     case "b": {
-  const isMem = n.op === "∈" || n.op === "∉";
-  const negNum = (x) => x.k === "u" && x.op === "-" && x.a.k === "v" && x.a.num;
-  const a = isMem && negNum(n.l) ? ["-" + n.l.a.v] : E(n.l);
-  const b = E(n.r);
-  const A = Array.isArray(a), Bq = Array.isArray(b);
-  let r;
-  switch (n.op) {
+      const isMem = n.op === "∈" || n.op === "∉";
+      const negNum = (x) => x.k === "u" && x.op === "-" && x.a.k === "v" && x.a.num;
+      const a = isMem && negNum(n.l) ? ["-" + n.l.a.v] : E(n.l);
+      const b = E(n.r);
+      const A = Array.isArray(a), Bq = Array.isArray(b);
+      let r;
+      switch (n.op) {
         case "∈": case "∉": {
-  if (!A) bad();
-  const el = n.l.k === "l" ? showSet(a) : a.length === 1 ? a[0] : showSet(a);
-  const has = Bq ? b.includes(el) : inNS(b.ns, el);
-  r = { bool: n.op === "∈" ? has : !has };
-  break;
-}
+          if (!A) bad();
+          const el = n.l.k === "l" ? showSet(a) : a.length === 1 ? a[0] : showSet(a);
+          const has = Bq ? b.includes(el) : inNS(b.ns, el);
+          r = { bool: n.op === "∈" ? has : !has };
+          break;
+        }
         case "∪": r = A && Bq ? mk([...a, ...b]) : !A && !Bq ? { ns: Math.max(a.ns, b.ns) } : bad(); break;
         case "∩": r = A && Bq ? a.filter((x) => b.includes(x)) : !A && !Bq ? { ns: Math.min(a.ns, b.ns) }
                     : A ? a.filter((x) => inNS(b.ns, x)) : b.filter((x) => inNS(a.ns, x)); break;
@@ -401,7 +398,6 @@ function solve(src, mode, o) {
     };
   }
 
-
   if (mode === "sets") {
     const ast = parse(lex(src).map((t) => (t.t === "op" && t.v === "*" ? { ...t, v: "×" } : t)), null), el = [];
     walk(ast, (n) => { if (n.k === "v" && !NS[n.v] && n.v !== "U") el.push(n.v); });
@@ -416,24 +412,18 @@ if (typeof document === "undefined" || !document.getElementById("calc")) return;
 
 const $ = (s) => document.querySelector(s);
 
-/* URL of /Calculator/Evaluate, written into the page by Index.cshtml. */
 const evaluateUrl = $("#calc").dataset.evaluateUrl;
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
   { n: "SETS", m: "sets" }, { n: "T - TABLE", m: "ttable" }, { n: "BINARY", m: "bin" }, { n: "OCTAL", m: "oct" },
-
-  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "SCIENTIFIC", m: "sci" },
-  { n: "TABLE INSERT", m: "tin" }, { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
-  { n: "DECIMAL", m: "dec" },
-  { n: () => "BITS: " + S.bits, m: "bits" },
-  { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
-=======
   { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "DISCRETE", m: "disc" },
   { n: "NUM THEORY", m: "numtheory" }, { n: "SCIENTIFIC", m: "sci" }, { n: "TABLE INSERT", m: "tin" },
   { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
-
-
+  { n: "DECIMAL", m: "dec" },
+  { n: () => "BITS: " + S.bits, m: "bits" },
+  { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
+];
 const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
 const S = {
   view: "calc", mode: "sets", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 8, signed: false, ovf: false,
@@ -441,7 +431,6 @@ const S = {
   menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
   log: [], logIdx: 0, logTop: 0,
 };
-/* screens form a stack so ◀ / down can always return to the previous one */
 function go(v) { if (S.view !== v) S.stack.push(S.view); S.view = v; }
 function back() { S.view = S.stack.pop() || "calc"; }
 function home() { S.stack = []; S.view = "calc"; }
@@ -498,7 +487,6 @@ $("#pad").innerHTML = PAD.map((k, i) => {
   return `<button class="${cls}" data-k="n${i}"><b class="a">${esc(k[0])}</b>${k[5] ? `<b class="s">${esc(k[5])}</b>` : ""}${k[2] ? `<b class="l">${k[2]}</b>` : ""}</button>`;
 }).join("");
 
-/* ---- editing helpers ---- */
 const DEL_TOKEN = /(?:asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|logb|log|ln|sqrt|cbrt|root|abs|frac|floor|ceil|gcd|lcm|nCr|nPr)\($|Ans$|TRU$|FAL$| mod $|.$/;
 const FWD_TOKEN = /^(?:(?:asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|logb|log|ln|sqrt|cbrt|root|abs|frac|floor|ceil|gcd|lcm|nCr|nPr)\(|Ans|TRU|FAL| mod |.)/;
 function moveCursor(dir) {
@@ -507,15 +495,10 @@ function moveCursor(dir) {
   else { const m = S.buf.slice(S.pos).match(FWD_TOKEN); if (m) S.pos += m[0].length; }
 }
 
-const isNumMode = () => ["sci", "bin", "oct", "dec", "hex"].includes(S.mode);
-=======
-const isNumMode = () => ["sci", "bin", "oct", "hex", "disc", "numtheory"].includes(S.mode);
+const isNumMode = () => ["sci", "bin", "oct", "dec", "hex", "disc", "numtheory"].includes(S.mode);
 
-/* Modes evaluated by the server (MVC controller). The T - TABLE menu item
-   uses the internal name "ttable", which the server calls "truth". */
 const REMOTE_MODES = new Set(["disc", "numtheory", "logic", "ttable"]);
 const SERVER_MODE = { ttable: "truth" };
-
 
 function type(t) {
   if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
@@ -580,7 +563,6 @@ function run(withSteps) {
   if (withSteps) { if (out.steps.length) go("steps"); else S.sub = "No steps for this one"; }
 }
 
-/* Sends the expression to /Calculator/Evaluate and shows the response. */
 async function runRemote(withSteps) {
   const serverMode = SERVER_MODE[S.mode] || S.mode;
   const params = new URLSearchParams({
@@ -601,7 +583,6 @@ async function runRemote(withSteps) {
 
   const text = data.error ? data.error : (data.result ?? "0");
 
-  // The server names truth-table columns "headers"; the display reads "head".
   const table = data.table && !data.error
     ? { head: data.table.headers, rows: data.table.rows }
     : null;
@@ -629,7 +610,7 @@ function choose(i) {
   const m = MENU[i].m;
   if (m === "tin") return openSize();
   if (m === "ang") S.deg = !S.deg;
-  else if (m === "bits") S.bits = [8, 16, 32, 4][[4, 8, 16, 32].indexOf(S.bits)]; // 4 > 8 > 16 > 32 > 4
+  else if (m === "bits") S.bits = [8, 16, 32, 4][[4, 8, 16, 32].indexOf(S.bits)];
   else if (m === "sgn") S.signed = !S.signed;
   else Object.assign(S, { mode: m, buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
   home();
@@ -732,59 +713,45 @@ function tableHTML(t) {
 }
 
 async function saveHistory(mode, expression, result) {
-    const token = document.querySelector(
-        'input[name="__RequestVerificationToken"]'
-    )?.value;
-
-    if (!token) return;
-
-    try {
-        await fetch("/History/Create", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "RequestVerificationToken": token
-            },
-            body: JSON.stringify({ mode, expression, result })
-        });
-    }
-    catch {
-        // History is optional; a failed save should not break the calculator.
-    }
+  const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+  if (!token) return;
+  try {
+    await fetch("/History/Create", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "RequestVerificationToken": token
+      },
+      body: JSON.stringify({ mode, expression, result })
+    });
+  }
+  catch { }
 }
 
 async function loadHistory() {
   try {
     const res = await fetch("/History/Recent");
-
     if (res.ok) {
       const items = await res.json();
-
-      // Only fill it if nothing has been calculated yet this visit.
       if (items.length && S.log.length === 0) S.log = items;
     }
-  } catch {
-    // History is optional; the calculator works without it.
-  }
+  } catch { }
 
   recallFromUrl();
   render();
 }
 
-// Opens an entry from the History page: /?mode=sci&expr=2%2B3
 function recallFromUrl() {
   const params = new URLSearchParams(location.search);
   const expr = params.get("expr");
   if (!expr) return;
 
-  // Reuse the HIST screen's own "recall" so it behaves the same way.
   const keep = S.log;
   S.log = [{ e: expr, r: "", m: params.get("mode") || S.mode }];
   S.logIdx = 0;
   recallHist();
   S.log = keep;
 
-  // Clear the address so a refresh doesn't recall it again.
   history.replaceState(null, "", location.pathname);
 }
 
@@ -845,11 +812,9 @@ const KEYMAP = { Enter: "n19", Backspace: "n3", Escape: "n4", ArrowUp: "up", Arr
   ArrowLeft: "left", ArrowRight: "right" };
 PAD.forEach((k, i) => { if (/^[0-9.+\-*\/]$/.test(k[0])) KEYMAP[k[0]] = "n" + i; });
 
-/* Printable keys that insert their symbol directly. */
 const KEY_TEXT = { "(": "(", ")": ")", "{": "{", "}": "}", ",": ",", "=": "=", "%": " mod ",
   "&": "∧", "|": "∨", "~": "¬", "'": "′", "!": "!", "^": "^" };
 
-/* Alt + letter inserts a symbol that has no key of its own. Uses the physical key, so it works on any layout. */
 const ALT_TEXT = {
   KeyU: "∪", KeyI: "∩", KeyS: "∖", KeyD: "Δ", KeyC: "⊂", KeyK: "⊆",
   KeyA: "∧", KeyO: "∨", KeyX: "⊕", KeyP: "π", KeyN: "ℕ", KeyZ: "ℤ",
@@ -886,7 +851,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Letters type themselves, so sin(, nCr(, and named sets work from the keyboard.
   if (/^[a-zA-Z]$/.test(e.key) && S.view === "calc") {
     e.preventDefault();
     S.shift = false;
