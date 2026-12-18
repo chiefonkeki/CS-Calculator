@@ -1,10 +1,11 @@
 using CSculator.Services;
-using CSculator.Services.Library;
-using CSculator.Services.Parsing;
-using CSculator.Services.Sets;
 using CSculator.Services.Discrete;
-using CSculator.Services.NumTheory;
+using CSculator.Services.Library;
 using CSculator.Services.Logic;
+using CSculator.Services.NumTheory;
+using CSculator.Services.Parsing;
+using CSculator.Services.Programmer;
+using CSculator.Services.Sets;
 using CSculator.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,15 +14,25 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 
-// Calculator services. They are stateless, so one instance can be shared.
+// Scientific engine.
 builder.Services.AddSingleton<ITokenizer, Tokenizer>();
 builder.Services.AddSingleton<IMathLibrary, StandardMathLibrary>();
 builder.Services.AddSingleton<ICalculator, Calculator>();
+
+// Sets. SetMemory must be registered before SetCalculator, which depends on it.
+builder.Services.AddSingleton<SetMemory>();
 builder.Services.AddSingleton<ISetCalculator, SetCalculator>();
+
+// Base modes (binary, octal, decimal, hexadecimal).
+builder.Services.AddSingleton<IProgrammerCalculator, ProgrammerCalculator>();
+
+// Discrete, number theory, logic, and truth table.
 builder.Services.AddSingleton<IDiscreteCalculator, DiscreteCalculator>();
 builder.Services.AddSingleton<INumTheoryCalculator, NumTheoryCalculator>();
 builder.Services.AddSingleton<ILogicCalculator, LogicCalculator>();
 builder.Services.AddSingleton<ITruthTableCalculator, TruthTableCalculator>();
+
+// History (database and client identity).
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddHttpContextAccessor();
@@ -48,6 +59,5 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Calculator}/{action=Index}/{id?}")
     .WithStaticAssets();
-
 
 app.Run();
