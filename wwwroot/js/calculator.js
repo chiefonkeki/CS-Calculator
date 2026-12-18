@@ -7,7 +7,7 @@ const SYNTAX = "Syntax ERROR", MATH = "Math ERROR";
 
 function lex(src, base, noFn) {
   const out = []; let s = src.replace(/−/g, "-"), m;
-  const num = { 2: /^[01]+/, 8: /^[0-7]+/, 16: /^[0-9A-F]+/ }[base] || /^(\d+\.?\d*|\.\d+)(E[+-]?\d+)?/;
+  const num = { 2: /^[01]+/, 8: /^[0-7]+/, 10: /^\d+/, 16: /^[0-9A-F]+/ }[base] || /^(\d+\.?\d*|\.\d+)(E[+-]?\d+)?/;
   while ((s = s.replace(/^\s+/, ""))) {
     if ((m = s.match(/^(<<|>>|mod)/))) out.push({ t: "op", v: m[0] });
     else if ((m = s.match(/^(TRU|FAL|Ans)/))) out.push({ t: "id", v: m[0] });
@@ -162,34 +162,77 @@ function evalNum(n, env, C) {
   throw SYNTAX;
 }
 
-const MASK = (1n << 32n) - 1n;
+const ZERO = "Cannot divide by zero";
+const SIZES = [4, 8, 16, 32];
+function cfgOf(o) {
+  const bits = SIZES.includes(o.bits) ? o.bits : 8, signed = !!o.signed;
+  const mod = 1n << BigInt(bits), mask = mod - 1n;
+  return { bits, signed, mod, mask, lo: signed ? -(mod >> 1n) : 0n, hi: signed ? (mod >> 1n) - 1n : mask };
+}
+const fit = (r, c) => { const w = r & c.mask; return c.signed && w > c.hi ? w - c.mod : w; };
+
 function evalBig(n, B, C) {
-  const f = (v) => (v & MASK).toString(B).toUpperCase(), E = (x) => evalBig(x, B, C);
+  const c = C.cfg, E = (x) => evalBig(x, B, C);
+  const f = (v) => (B === 10 ? v.toString() : (v & c.mask).toString(B).toUpperCase());
+  const warn = (r) => {
+    C.over = true;
+    C.log(`Overflow: ${r} does not fit in ${c.bits} bits (${c.signed ? "signed" : "unsigned"}), keep the lowest ${c.bits} bits`);
+  };
   switch (n.k) {
-    case "v":
-      if (n.v === "Ans") return C.ans;
+    case "v": {
+      if (n.v === "Ans") return fit(C.ans, c);
       if (!n.num) throw SYNTAX;
-      return BigInt({ 2: "0b", 8: "0o", 16: "0x" }[B] + n.v);
+      const raw = BigInt({ 2: "0b", 8: "0o", 10: "", 16: "0x" }[B] + n.v);
+      if (raw > (B === 10 ? c.hi : c.mask)) throw `Value exceeds ${c.bits} bits`;
+      return B === 10 ? raw : fit(raw, c);
+    }
     case "g": return E(n.a);
-    case "u": { const a = E(n.a); if (n.op === "-") return -a; if (n.op === "¬") return ~a; throw SYNTAX; }
+    case "u": {
+      const a = E(n.a);
+      if (n.op !== "-" && n.op !== "¬") throw SYNTAX;
+      const r = n.op === "-" ? -a : ~a;
+      if (n.op === "-" && (r < c.lo || r > c.hi)) warn(r);
+      return fit(r, c);
+    }
     case "b": {
-      const a = E(n.l), b = E(n.r); let r;
+      const a = E(n.l), b = E(n.r); let r, arith = false;
       switch (n.op) {
-        case "+": r = a + b; break;
-        case "-": r = a - b; break;
-        case "*": case "×": r = a * b; break;
-        case "/": case "÷": if (!b) throw MATH; r = a / b; break;
-        case "mod": if (!b) throw MATH; r = a % b; break;
+        case "+": r = a + b; arith = true; break;
+        case "-": r = a - b; arith = true; break;
+        case "*": case "×": r = a * b; arith = true; break;
+        case "/": case "÷": if (!b) throw ZERO; r = a / b; arith = true; break;
+        case "mod": if (!b) throw ZERO; r = a % b; break;
         case "∧": r = a & b; break;   case "∨": r = a | b; break;   case "⊕": r = a ^ b; break;
         case "⊙": r = ~(a ^ b); break; case "↑": r = ~(a & b); break; case "↓": r = ~(a | b); break;
-        case "<<": if (b < 0n || b > 63n) throw MATH; r = a << b; break;
+        case "<<": if (b < 0n || b > 63n) throw MATH; r = a << b; arith = true; break;
         case ">>": if (b < 0n || b > 63n) throw MATH; r = a >> b; break;
         default: throw SYNTAX;
       }
-      C.log(`${f(a)} ${n.op} ${f(b)} = ${f(r)}`); return r;
+      const v = fit(r, c);
+      C.log(`${f(a)} ${n.op} ${f(b)} = ${f(v)}`);
+      if (arith && (r < c.lo || r > c.hi)) warn(r);
+      return v;
     }
   }
   throw SYNTAX;
+}
+
+
+function solveBase(src, mode, o, log) {
+  const B = { bin: 2, oct: 8, dec: 10, hex: 16 }[mode], c = cfgOf(o), C = { log, cfg: c, over: false, ans: 0n };
+  try { C.ans = BigInt(Math.trunc(Number(o.ans))); } catch (e) { /* keep 0 */ }
+  const v = evalBig(parse(lex(src, B), null), B, C), w = v & c.mask;
+  const show = (b) => (b === 10 ? v.toString() : w.toString(b).toUpperCase());
+  const main = B === 2 ? show(2).padStart(c.bits, "0") : show(B);
+  log(`Result = ${v} (decimal, ${c.signed ? "signed" : "unsigned"}, ${c.bits} bits)`);
+  if (c.signed && v < 0n) log(`Negative number in ${c.bits}-bit two's complement: ${c.mod} + (${v}) = ${w}`);
+  if (B !== 10) {
+    for (let q = w; q > 0n; q /= BigInt(B)) log(`${q} ÷ ${B} = ${q / BigInt(B)} remainder ${(q % BigInt(B)).toString(B).toUpperCase()}`);
+    log(`Read the remainders upward → ${show(B)}`);
+  }
+  if (B === 2 && main !== show(2)) log(`Pad with zeros to ${c.bits} bits → ${main}`);
+  const sub = [10, 16, 8, 2].filter((b) => b !== B).map((b) => ({ 10: "DEC", 16: "HEX", 8: "OCT", 2: "BIN" }[b] + " " + show(b))).join("  ");
+  return { result: main, sub, ans: String(v), ovf: C.over };
 }
 
 
@@ -336,16 +379,7 @@ function solve(src, mode, o) {
     return { result: fmtN(r, o.eng), steps, ans: String(r) };
   }
 
-  const B = { bin: 2, oct: 8, hex: 16 }[mode];
-  if (B) {
-    let ans = 0n; try { ans = BigInt(Math.trunc(Number(o.ans))); } catch (e) { /* keep 0 */ }
-    const v = evalBig(parse(lex(src, B), null), B, { log, ans }) & MASK, name = { 2: "BIN", 8: "OCT", 16: "HEX" };
-    log(`Result = ${v} (decimal)`);
-    for (let q = v; q > 0n; q /= BigInt(B)) log(`${q} ÷ ${B} = ${q / BigInt(B)} remainder ${(q % BigInt(B)).toString(B).toUpperCase()}`);
-    log(`Read the remainders upward → ${v.toString(B).toUpperCase()}`);
-    const sub = [10, 16, 8, 2].filter((b) => b !== B).map((b) => ({ 10: "DEC", 16: "HEX", 8: "OCT", 2: "BIN" }[b] + " " + v.toString(b).toUpperCase())).join("  ");
-    return { result: v.toString(B).toUpperCase(), steps, sub, ans: String(v) };
-  }
+  if (["bin", "oct", "dec", "hex"].includes(mode)) return { ...solveBase(src, mode, o, log), steps };
 
   if (mode === "logic" || mode === "ttable") {
     const toks = lex(src, 0, true).map((t) => (t.t === "op" ? { ...t, v: { "+": "∨", "*": "∧", "×": "∧" }[t.v] || t.v } : t));
@@ -388,13 +422,21 @@ const evaluateUrl = $("#calc").dataset.evaluateUrl;
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
   { n: "SETS", m: "sets" }, { n: "T - TABLE", m: "ttable" }, { n: "BINARY", m: "bin" }, { n: "OCTAL", m: "oct" },
+
+  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "SCIENTIFIC", m: "sci" },
+  { n: "TABLE INSERT", m: "tin" }, { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
+  { n: "DECIMAL", m: "dec" },
+  { n: () => "BITS: " + S.bits, m: "bits" },
+  { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
+=======
   { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "DISCRETE", m: "disc" },
   { n: "NUM THEORY", m: "numtheory" }, { n: "SCIENTIFIC", m: "sci" }, { n: "TABLE INSERT", m: "tin" },
   { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
-];
+
+
 const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
 const S = {
-  view: "calc", mode: "sets", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true,
+  view: "calc", mode: "sets", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 8, signed: false, ovf: false,
   result: "", sub: "", table: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
   menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
   log: [], logIdx: 0, logTop: 0,
@@ -464,12 +506,16 @@ function moveCursor(dir) {
   if (dir < 0) { const m = S.buf.slice(0, S.pos).match(DEL_TOKEN); if (m) S.pos -= m[0].length; }
   else { const m = S.buf.slice(S.pos).match(FWD_TOKEN); if (m) S.pos += m[0].length; }
 }
+
+const isNumMode = () => ["sci", "bin", "oct", "dec", "hex"].includes(S.mode);
+=======
 const isNumMode = () => ["sci", "bin", "oct", "hex", "disc", "numtheory"].includes(S.mode);
 
 /* Modes evaluated by the server (MVC controller). The T - TABLE menu item
    uses the internal name "ttable", which the server calls "truth". */
 const REMOTE_MODES = new Set(["disc", "numtheory", "logic", "ttable"]);
 const SERVER_MODE = { ttable: "truth" };
+
 
 function type(t) {
   if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
@@ -521,9 +567,9 @@ function run(withSteps) {
   if (REMOTE_MODES.has(S.mode)) return runRemote(withSteps);
 
   let out;
-  try { out = solve(S.buf, S.mode, { deg: S.deg, ans: S.ans, eng: S.eng }); }
+  try { out = solve(S.buf, S.mode, { deg: S.deg, ans: S.ans, eng: S.eng, bits: S.bits, signed: S.signed }); }
   catch (e) { out = { result: typeof e === "string" ? e : SYNTAX, steps: [], err: true }; }
-  Object.assign(S, { result: out.result, sub: out.sub || "", table: out.table || null, steps: out.steps, si: 0, done: true });
+  Object.assign(S, { result: out.result, sub: out.sub || "", table: out.table || null, steps: out.steps, si: 0, done: true, ovf: !!out.ovf });
   if (out.ans != null) S.ans = out.ans;
   if (!out.err) {
     S.hist.push(S.buf); S.hi = S.hist.length;
@@ -583,6 +629,8 @@ function choose(i) {
   const m = MENU[i].m;
   if (m === "tin") return openSize();
   if (m === "ang") S.deg = !S.deg;
+  else if (m === "bits") S.bits = [8, 16, 32, 4][[4, 8, 16, 32].indexOf(S.bits)]; // 4 > 8 > 16 > 32 > 4
+  else if (m === "sgn") S.signed = !S.signed;
   else Object.assign(S, { mode: m, buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
   home();
 }
@@ -748,7 +796,9 @@ function render() {
   $('[data-k="shift"]').classList.toggle("on", S.shift); $('[data-k="alpha"]').classList.toggle("on", S.alpha);
 
   const nm = mname(S.mode), label = typeof nm === "function" ? nm() : nm;
-  const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD")].filter(Boolean).join(" ");
+  const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD"),
+  ["bin", "oct", "dec", "hex"].includes(S.mode) && `${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
+  S.done && S.ovf && "OVF"].filter(Boolean).join(" ");
   $("#calc").dataset.mode = label;
   let h = flags ? `<span class="tag">${esc(flags)}</span>` : "";
 
