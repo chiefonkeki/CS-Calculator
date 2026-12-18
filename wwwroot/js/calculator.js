@@ -615,19 +615,38 @@ async function saveHistory(mode, expression, result) {
 async function loadHistory() {
   try {
     const res = await fetch("/History/Recent");
-    if (!res.ok) return;
 
-    const items = await res.json();
+    if (res.ok) {
+      const items = await res.json();
 
-    // Only fill it if nothing has been calculated yet this visit.
-    if (items.length && S.log.length === 0) {
-      S.log = items;
-      render();
+      // Only fill it if nothing has been calculated yet this visit.
+      if (items.length && S.log.length === 0) S.log = items;
     }
   } catch {
     // History is optional; the calculator works without it.
   }
+
+  recallFromUrl();
+  render();
 }
+
+// Opens an entry from the History page: /?mode=sci&expr=2%2B3
+function recallFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const expr = params.get("expr");
+  if (!expr) return;
+
+  // Reuse the HIST screen's own "recall" so it behaves the same way.
+  const keep = S.log;
+  S.log = [{ e: expr, r: "", m: params.get("mode") || S.mode }];
+  S.logIdx = 0;
+  recallHist();
+  S.log = keep;
+
+  // Clear the address so a refresh doesn't recall it again.
+  history.replaceState(null, "", location.pathname);
+}
+
 loadHistory();
 
 function render() {
