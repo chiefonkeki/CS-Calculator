@@ -1,6 +1,24 @@
 @model IEnumerable<CSculator.Models.CalculationHistory>
 @{
     ViewData["Title"] = "History";
+
+    var modeNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["sets"] = "Sets",
+        ["ttable"] = "Truth Table",
+        ["truth"] = "Truth Table",
+        ["dec"] = "Decimal",
+        ["bin"] = "Binary",
+        ["oct"] = "Octal",
+        ["hex"] = "Hexadecimal",
+        ["logic"] = "Logic Gates",
+        ["disc"] = "Discrete",
+        ["numtheory"] = "Number Theory",
+        ["sci"] = "Scientific"
+    };
+
+    string ModeLabel(string mode) =>
+        modeNames.TryGetValue(mode, out var label) ? label : mode;
 }
 
 <h1>History</h1>
@@ -34,7 +52,7 @@ else
                 {
                     <tr>
                         <td>@item.CreatedAt.ToLocalTime().ToString("g")</td>
-                        <td>@item.Mode</td>
+                        <td>@ModeLabel(item.Mode)</td>
                         <td class="text-break">@item.Expression</td>
                         <td class="text-break">@(item.Result.Length > 100 ? item.Result[..100] + "…" : item.Result)</td>
                         <td class="text-break">@item.Note</td>
