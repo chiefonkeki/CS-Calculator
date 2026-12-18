@@ -11,7 +11,7 @@ public class ProgrammerCalculatorTests
     [InlineData("FF + 1", "hex", "100")]
     [InlineData("1010 + 0x0A", "bin", "10100")]
     [InlineData("0xFF + 0b101", "dec", "260")]
-    [InlineData("1 << 4", "bin", "10000")]
+    [InlineData("1 << 100", "bin", "10000")]
     [InlineData("777 / 7", "oct", "111")]
     [InlineData("~0", "bin", "-1")]
     public void Results_are_shown_in_the_selected_base(string expression, string mode, string expected)
