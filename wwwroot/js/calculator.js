@@ -479,6 +479,7 @@ function run(withSteps) {
   if (!out.err) {
     S.hist.push(S.buf); S.hi = S.hist.length;
     S.log.unshift({ e: S.buf, r: out.result, m: S.mode });
+    saveHistory(S.mode, S.buf, String(out.result ?? ""));
     if (S.log.length > 50) S.log.pop();
   }
   if (withSteps) { if (out.steps.length) go("steps"); else S.sub = "No steps for this one"; }
@@ -587,6 +588,30 @@ function tableHTML(t) {
   return `<div class="tb"><table><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>` +
     t.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + "</table></div>";
 }
+
+async function saveHistory(mode, expression, result) {
+
+    const token = document.querySelector(
+        'input[name="__RequestVerificationToken"]'
+    )?.value;
+
+    if (!token) return;
+
+    try {
+        await fetch("/History/Create", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "RequestVerificationToken": token
+            },
+            body: JSON.stringify({ mode, expression, result })
+        });
+    }
+    catch {
+        // History is optional; a failed save should not break the calculator.
+    }
+}
+
 function render() {
   const calc = $("#calc");
   calc.classList.toggle("sh", S.shift); calc.classList.toggle("lt", S.shift || S.alpha);
