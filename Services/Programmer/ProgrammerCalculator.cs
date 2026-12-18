@@ -25,10 +25,13 @@ public sealed class ProgrammerCalculator : IProgrammerCalculator
         try
         {
             var tokens = _tokenizer.Tokenize(expression, radix);
-            var value = new ProgrammerParser(tokens).Parse();
+            var steps = new List<string>();
+            var value = new ProgrammerParser(tokens, steps).Parse();
             var bases = ToAllBases(value);
 
-            return new ProgrammerResult(bases[mode], bases);
+            steps.Add($"Decimal: {bases["dec"]} | Bin: {bases["bin"]} | Oct: {bases["oct"]} | Hex: {bases["hex"]}");
+
+            return new ProgrammerResult(bases[mode], bases, steps);
         }
         catch (DivideByZeroException)
         {

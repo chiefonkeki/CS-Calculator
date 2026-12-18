@@ -41,9 +41,9 @@ public class CalculatorController(
                 "sci" => Reply(calculator.Evaluate(expression, angleMode)),
                 "sets" => Reply(setCalculator.Evaluate(expression)),
                 "dec" or "bin" or "oct" or "hex" => EvaluateProgrammer(expression, mode),
-                "disc" => Reply(discrete.Evaluate(expression)),
-                "numtheory" => Reply(numTheory.Evaluate(expression)),
-                "logic" => Reply(logic.Evaluate(expression)),
+                "disc" => EvaluateDiscrete(expression),
+                "numtheory" => EvaluateNumTheory(expression),
+                "logic" => EvaluateLogic(expression),
                 "truth" => EvaluateTruthTable(expression),
                 _ => Reply(
                     result: "Not supported yet",
@@ -58,8 +58,8 @@ public class CalculatorController(
 
     private IActionResult EvaluateProgrammer(string expression, string mode)
     {
-        var prog = programmer.Evaluate(expression, mode);
-        return Reply(prog.Result, bases: prog.Bases);
+       var prog = programmer.Evaluate(expression, mode);
+        return Reply(prog.Result, bases: prog.Bases, steps: prog.Steps);
     }
 
     private IActionResult EvaluateTruthTable(string expression)
@@ -68,7 +68,25 @@ public class CalculatorController(
 
         return outcome.Table is null
             ? Reply("Error", error: outcome.Error)
-            : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table);
+            : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateLogic(string expression)
+    {
+        var outcome = logic.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateDiscrete(string expression)
+    {
+        var outcome = discrete.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateNumTheory(string expression)
+    {
+        var outcome = numTheory.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
     }
 
     // Builds the JSON shape the front end expects. Steps are not implemented yet,
@@ -77,13 +95,14 @@ public class CalculatorController(
         string result,
         object? table = null,
         object? bases = null,
-        string? error = null) =>
+        string? error = null,
+        IEnumerable<string>? steps = null) =>
         Json(new
         {
             result,
             bases,
             table,
-            steps = Array.Empty<string>(),
+            steps = steps ?? Array.Empty<string>(),
             error
         });
 }

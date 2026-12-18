@@ -6,20 +6,24 @@ public sealed class NumTheoryCalculator : INumTheoryCalculator
 {
     private readonly NumTheoryTokenizer _tokenizer = new();
 
-    public string Evaluate(string expression)
+    public string Evaluate(string expression) => EvaluateWithSteps(expression).Result;
+
+    public NumTheoryResult EvaluateWithSteps(string expression)
     {
         try
         {
             var tokens = _tokenizer.Tokenize(expression);
-            return new NumTheoryParser(tokens).Parse();
+            var steps = new List<string>();
+            var result = new NumTheoryParser(tokens, steps).Parse();
+            return new(result, steps);
         }
         catch (FormatException)
         {
-            return Calculator.InvalidExpressionMessage;
+            return new(Calculator.InvalidExpressionMessage, []);
         }
         catch (ArgumentException ex)
         {
-            return ex.Message;
+            return new(ex.Message, []);
         }
     }
 }
