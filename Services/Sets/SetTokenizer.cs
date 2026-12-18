@@ -40,6 +40,18 @@ public sealed class SetTokenizer
                 continue;
             }
 
+            if (char.IsLetter(c))
+            {
+                var start = position;
+                while (position < input.Length && char.IsLetterOrDigit(input[position]))
+                {
+                    position++;
+                }
+
+                tokens.Add(new Token(TokenKind.Name, input[start..position]));
+                continue;
+            }
+
             tokens.Add(ReadSymbol(c));
             position++;
         }
@@ -55,6 +67,7 @@ public sealed class SetTokenizer
         ',' => new Token(TokenKind.Comma, ","),
         '(' => new Token(TokenKind.LeftParen, "("),
         ')' => new Token(TokenKind.RightParen, ")"),
+        '=' => new Token(TokenKind.Operator, "="),
         '-' or '−' => new Token(TokenKind.Operator, "-"),
         '∪' or '∩' or '\\' or '⊂' => new Token(TokenKind.Operator, c.ToString()),
         _ => throw new FormatException($"Unexpected character '{c}'.")

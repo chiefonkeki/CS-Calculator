@@ -143,7 +143,7 @@ function evalNum(n, env, C) {
       C.log(`${f(a)} ${n.op} ${f(b)} = ${f(r)}`); return r;
     }
     case "f": {
-      if (n.n === "Σ") {                       // Σ(body, var, from, to)
+      if (n.n === "Σ") {
         const [body, v, lo, hi] = n.a;
         if (!v || v.k !== "v" || v.num || !body || !lo || !hi) throw SYNTAX;
         const a = evalNum(lo, env, C), b = evalNum(hi, env, C), quiet = { ...C, log() {} };
@@ -192,6 +192,7 @@ function evalBig(n, B, C) {
   throw SYNTAX;
 }
 
+
 function evalBool(n, env, log) {
   const T = (x) => (x ? "TRU" : "FAL");
   switch (n.k) {
@@ -225,6 +226,7 @@ function evalBool(n, env, log) {
   }
   throw SYNTAX;
 }
+
 
 function sop(names, rows) {
   const n = names.length, steps = [];
@@ -322,7 +324,7 @@ function solve(src, mode, o) {
 
   if (mode === "sci") {
     const C = { deg: o.deg !== false, ans: Number(o.ans) || 0, log, fmt: (x) => fmtN(x, false) };
-    const m = src.match(/^(.+?)≡(.+?)\s*mod\s*(.+)$/);                   // a ≡ b mod n
+    const m = src.match(/^(.+?)≡(.+?)\s*mod\s*(.+)$/);
     if (m) {
       const [a, b, n] = [1, 2, 3].map((i) => evalNum(parse(lex(m[i]), "*"), {}, C));
       if (!n) throw MATH;
@@ -365,6 +367,7 @@ function solve(src, mode, o) {
     };
   }
 
+
   if (mode === "sets") {
     const ast = parse(lex(src).map((t) => (t.t === "op" && t.v === "*" ? { ...t, v: "×" } : t)), null), el = [];
     walk(ast, (n) => { if (n.k === "v" && !NS[n.v] && n.v !== "U") el.push(n.v); });
@@ -378,11 +381,16 @@ root.CSEngine = { solve, sop, lex, parse };
 if (typeof document === "undefined" || !document.getElementById("calc")) return;
 
 const $ = (s) => document.querySelector(s);
+
+/* URL of /Calculator/Evaluate, written into the page by Index.cshtml. */
+const evaluateUrl = $("#calc").dataset.evaluateUrl;
+
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
   { n: "SETS", m: "sets" }, { n: "T - TABLE", m: "ttable" }, { n: "BINARY", m: "bin" }, { n: "OCTAL", m: "oct" },
-  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "SCIENTIFIC", m: "sci" },
-  { n: "TABLE INSERT", m: "tin" }, { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
+  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "DISCRETE", m: "disc" },
+  { n: "NUM THEORY", m: "numtheory" }, { n: "SCIENTIFIC", m: "sci" }, { n: "TABLE INSERT", m: "tin" },
+  { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
 ];
 const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
 const S = {
@@ -415,7 +423,7 @@ const SERIF = (s) => `<span class="sf">${s}</span>`;
 
 const RIGHT = [
   [G.frac,"frac("], [G.sqrt,"sqrt(",G.cbrt,"cbrt("], [G.sq,"^2",G.cube,"^3"], ["log","log(","10ˣ","10^"], ["Ln","ln(","eˣ","e^"],
-  ["(","("], [")",")",",",","], [G.pow,"^",G.root,"root("], ["sin","sin(","sin⁻¹","asin("], ["cos","cos(","cos⁻¹","acos("],
+  ["(","(","{","{"], [")",")","}","}"], [G.pow,"^",G.root,"root("], ["sin","sin(","sin⁻¹","asin("], ["cos","cos(","cos⁻¹","acos("],
   ["∪","∪"], ["∩","∩"], [G.sub,"∖","Δ","Δ"], ["hyp",null,null,null,"hyp"], ["tan","tan(","tan⁻¹","atan("],
   ["⊂","⊂","⊆","⊆"], [G.card,"n("], [SERIF("U"),"U"], [SERIF("Z"),"ℤ"], [SERIF("Q"),"ℚ"],
   [G.pset,"P("], [G.bar,"′"], [G.cross,"×"], [SERIF("R"),"ℝ"], [SERIF("N"),"ℕ"],
@@ -430,7 +438,7 @@ const PAD = [
   ["7","7","X"], ["8","8","Y"], ["9","9","Z"], ["DEL",null,null,"del"], ["AC",null,null,"ac"],
   ["4","4","D"], ["5","5","E"], ["6","6","F"], ["*","*",null,null,"wh"], ["/","/",null,null,"wh"],
   ["1","1","A"], ["2","2","B"], ["3","3","C"], ["+","+",null,null,"wh"], ["-","-",null,null,"wh"],
-  ["EXP","E"], ["0","0","S"], [".","."], ["ANS","Ans",null,null,"wh"], ["=",null,null,"eq","wh"],
+  ["EXP","E"], ["0","0","S"], [".",".",null,null,null,","], ["ANS","Ans",null,null,"wh"], ["=",null,null,"eq","wh"],
 ];
 const DEF = {
   shift: { act: "shift" }, alpha: { act: "alpha" }, mode: { act: "menu" }, hist: { act: "hist", si: ">>", ai: "<<" },
@@ -443,8 +451,9 @@ $("#keys").innerHTML = RIGHT.map((k, i) => {
   return `<button class="${cls}" data-k="r${i}"><b class="a">${lbl(k[0])}</b>${k[3] ? `<b class="s">${lbl(k[2])}</b>` : ""}</button>`;
 }).join("");
 $("#pad").innerHTML = PAD.map((k, i) => {
-  DEF["n" + i] = { i: k[1], letter: k[2], act: k[3] };
-  return `<button class="nk ${k[4] || ""} ${k[2] ? "hl" : ""}" data-k="n${i}"><b class="a">${esc(k[0])}</b>${k[2] ? `<b class="l">${k[2]}</b>` : ""}</button>`;
+  DEF["n" + i] = { i: k[1], letter: k[2], act: k[3], si: k[5] };
+  const cls = ["nk", k[4] || "", k[2] ? "hl" : "", k[5] ? "hs" : ""].join(" ").trim();
+  return `<button class="${cls}" data-k="n${i}"><b class="a">${esc(k[0])}</b>${k[5] ? `<b class="s">${esc(k[5])}</b>` : ""}${k[2] ? `<b class="l">${k[2]}</b>` : ""}</button>`;
 }).join("");
 
 /* ---- editing helpers ---- */
@@ -455,7 +464,12 @@ function moveCursor(dir) {
   if (dir < 0) { const m = S.buf.slice(0, S.pos).match(DEL_TOKEN); if (m) S.pos -= m[0].length; }
   else { const m = S.buf.slice(S.pos).match(FWD_TOKEN); if (m) S.pos += m[0].length; }
 }
-const isNumMode = () => ["sci", "bin", "oct", "hex"].includes(S.mode);
+const isNumMode = () => ["sci", "bin", "oct", "hex", "disc", "numtheory"].includes(S.mode);
+
+/* Modes evaluated by the server (MVC controller). The T - TABLE menu item
+   uses the internal name "ttable", which the server calls "truth". */
+const REMOTE_MODES = new Set(["disc", "numtheory", "logic", "ttable"]);
+const SERVER_MODE = { ttable: "truth" };
 
 function type(t) {
   if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
@@ -504,6 +518,8 @@ function openSize() { S.size = "3 x 3"; S.fresh = true; S.sizeErr = false; go("s
 
 function run(withSteps) {
   if (S.view !== "calc" || !S.buf.trim()) return;
+  if (REMOTE_MODES.has(S.mode)) return runRemote(withSteps);
+
   let out;
   try { out = solve(S.buf, S.mode, { deg: S.deg, ans: S.ans, eng: S.eng }); }
   catch (e) { out = { result: typeof e === "string" ? e : SYNTAX, steps: [], err: true }; }
@@ -516,6 +532,51 @@ function run(withSteps) {
     if (S.log.length > 50) S.log.pop();
   }
   if (withSteps) { if (out.steps.length) go("steps"); else S.sub = "No steps for this one"; }
+}
+
+/* Sends the expression to /Calculator/Evaluate and shows the response. */
+async function runRemote(withSteps) {
+  const serverMode = SERVER_MODE[S.mode] || S.mode;
+  const params = new URLSearchParams({
+    expression: S.buf,
+    mode: serverMode,
+    angle: S.deg ? "deg" : "rad",
+    steps: String(!!withSteps)
+  });
+
+  let data;
+  try {
+    const res = await fetch(`${evaluateUrl}?${params}`);
+    data = await res.json();
+  } catch (err) {
+    console.error("runRemote failed:", err);
+    data = { result: "Error", error: "Server unreachable" };
+  }
+
+  const text = data.error ? data.error : (data.result ?? "0");
+
+  // The server names truth-table columns "headers"; the display reads "head".
+  const table = data.table && !data.error
+    ? { head: data.table.headers, rows: data.table.rows }
+    : null;
+
+  Object.assign(S, {
+    result: text, sub: "", table,
+    steps: data.steps || [], si: 0, done: true
+  });
+
+  if (!data.error) {
+    S.hist.push(S.buf); S.hi = S.hist.length;
+    S.log.unshift({ e: S.buf, r: text, m: S.mode });
+    if (S.log.length > 50) S.log.pop();
+    saveHistory(S.mode, S.buf, text);
+  }
+
+  if (withSteps) {
+    if (S.steps.length) go("steps");
+    else S.sub = "No steps for this one";
+  }
+  render();
 }
 
 function choose(i) {
@@ -545,7 +606,7 @@ function recallHist() {
   Object.assign(S, { mode: it.m, buf: it.e, pos: it.e.length, result: "", sub: "", table: null, steps: [], done: false });
   home();
 }
-function confirm() {
+function confirmKey() {
   if (S.view === "hist") return recallHist();
   if (S.view === "menu") choose(S.menuIdx);
   else if (S.view === "size") confirmSize();
@@ -561,7 +622,7 @@ const ACT = {
     if (S.view === "menu") return back();
     go("menu"); S.menuIdx = Math.max(0, MENU.findIndex((x) => x.m === S.mode)); S.menuTop = Math.max(0, Math.min(S.menuIdx, MENU.length - 3));
   },
-  eq: confirm, ok: confirm,
+  eq: confirmKey, ok: confirmKey,
   calc() { if (S.view === "calc") run(false); else if (S.view === "grid") solveGrid(false); },
   iter() { if (S.view === "calc") run(true); else if (S.view === "grid") solveGrid(true); },
   table: openSize, hist: openHist,
@@ -606,7 +667,7 @@ const ACT = {
 
 function press(id) {
   const d = DEF[id]; if (!d) return;
-  const sh = S.shift, lt = S.shift || S.alpha;
+  const sh = S.shift, lt = S.alpha;
   let text = d.i, act = d.act;
   if (d.letter && lt) { text = d.letter; act = null; }
   else if (sh && d.si != null) { text = d.si; act = null; }
@@ -619,11 +680,10 @@ function press(id) {
 
 function tableHTML(t) {
   return `<div class="tb"><table><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>` +
-    t.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + "</table></div>";
+    t.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") + "</table></div>";
 }
 
 async function saveHistory(mode, expression, result) {
-
     const token = document.querySelector(
         'input[name="__RequestVerificationToken"]'
     )?.value;
@@ -684,7 +744,7 @@ loadHistory();
 
 function render() {
   const calc = $("#calc");
-  calc.classList.toggle("sh", S.shift); calc.classList.toggle("lt", S.shift || S.alpha);
+  calc.classList.toggle("sh", S.shift); calc.classList.toggle("lt", S.alpha);
   $('[data-k="shift"]').classList.toggle("on", S.shift); $('[data-k="alpha"]').classList.toggle("on", S.alpha);
 
   const nm = mname(S.mode), label = typeof nm === "function" ? nm() : nm;
@@ -730,10 +790,60 @@ function render() {
 }
 
 $("#calc").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.k) press(b.dataset.k); });
-const KEYMAP = { Enter: "n19", "=": "n19", Backspace: "n3", Escape: "n4", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-  "(": "r5", ")": "r6" };
+
+const KEYMAP = { Enter: "n19", Backspace: "n3", Escape: "n4", ArrowUp: "up", ArrowDown: "down",
+  ArrowLeft: "left", ArrowRight: "right" };
 PAD.forEach((k, i) => { if (/^[0-9.+\-*\/]$/.test(k[0])) KEYMAP[k[0]] = "n" + i; });
-document.addEventListener("keydown", (e) => { const id = KEYMAP[e.key]; if (id && !e.ctrlKey && !e.metaKey) { e.preventDefault(); press(id); } });
+
+/* Printable keys that insert their symbol directly. */
+const KEY_TEXT = { "(": "(", ")": ")", "{": "{", "}": "}", ",": ",", "=": "=", "%": " mod ",
+  "&": "∧", "|": "∨", "~": "¬", "'": "′", "!": "!", "^": "^" };
+
+/* Alt + letter inserts a symbol that has no key of its own. Uses the physical key, so it works on any layout. */
+const ALT_TEXT = {
+  KeyU: "∪", KeyI: "∩", KeyS: "∖", KeyD: "Δ", KeyC: "⊂", KeyK: "⊆",
+  KeyA: "∧", KeyO: "∨", KeyX: "⊕", KeyP: "π", KeyN: "ℕ", KeyZ: "ℤ",
+  KeyQ: "ℚ", KeyR: "ℝ", KeyT: "TRU", KeyF: "FAL", KeyM: " mod ",
+  KeyG: "gcd(", KeyJ: "lcm(", KeyL: "logb(", KeyW: "↑", KeyE: "↓",
+  KeyY: "→", KeyH: "↔", KeyV: "Σ(",
+};
+
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey) return;
+
+  if (e.altKey) {
+    if (ALT_TEXT[e.code] !== undefined) {
+      e.preventDefault();
+      S.shift = false;
+      type(ALT_TEXT[e.code]);
+      render();
+    }
+    return;
+  }
+
+  const id = KEYMAP[e.key];
+  if (id) {
+    e.preventDefault();
+    press(id);
+    return;
+  }
+
+  if (KEY_TEXT[e.key] !== undefined) {
+    e.preventDefault();
+    S.shift = false;
+    type(KEY_TEXT[e.key]);
+    render();
+    return;
+  }
+
+  // Letters type themselves, so sin(, nCr(, and named sets work from the keyboard.
+  if (/^[a-zA-Z]$/.test(e.key) && S.view === "calc") {
+    e.preventDefault();
+    S.shift = false;
+    type(S.mode === "hex" ? e.key.toUpperCase() : e.key);
+    render();
+  }
+});
 
 render();
 })(typeof window !== "undefined" ? window : globalThis);

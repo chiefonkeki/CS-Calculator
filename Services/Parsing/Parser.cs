@@ -1,13 +1,14 @@
+using System.Globalization;
 using CSculator.Services.Library;
 
 namespace CSculator.Services.Parsing;
 
 /// <summary>
-/// Evaluates tokens using the grammar below. Precedence is handled by
-/// the nesting of the methods, from lowest to highest:
+/// Evaluates tokens using the grammar below. Precedence is handled by the nesting of the
+/// methods. When a steps list is supplied, every operation is recorded as it runs.
 ///
 ///   sum     := product (('+' | '-') product)*
-///   product := unary (('*' | '/') unary)*
+///   product := unary (('*' | '/' | 'mod') unary)*
 ///   unary   := ('+' | '-') unary | power
 ///   power   := value ('^' unary)?        (right-associative)
 ///   value   := number | name | '(' sum ')' | name '(' sum ')'
@@ -18,13 +19,19 @@ public sealed class Parser
     private readonly IReadOnlyList<Token> _tokens;
     private readonly IMathLibrary _library;
     private readonly AngleMode _angle;
+    private readonly List<string>? _steps;
     private int _position;
 
-    public Parser(IReadOnlyList<Token> tokens, IMathLibrary library, AngleMode angle = AngleMode.Degrees)
+    public Parser(
+        IReadOnlyList<Token> tokens,
+        IMathLibrary library,
+        AngleMode angle = AngleMode.Degrees,
+        List<string>? steps = null)
     {
         _tokens = tokens;
         _library = library;
         _angle = angle;
+        _steps = steps;
     }
 
     private Token Current => _tokens[_position];
@@ -44,11 +51,17 @@ public sealed class Parser
         {
             if (TryConsumeOperator("+"))
             {
-                value += ParseProduct();
+                var right = ParseProduct();
+                var result = value + right;
+                Record($"{Show(value)} + {Show(right)} = {Show(result)}");
+                value = result;
             }
             else if (TryConsumeOperator("-"))
             {
-                value -= ParseProduct();
+                var right = ParseProduct();
+                var result = value - right;
+                Record($"{Show(value)} - {Show(right)} = {Show(result)}");
+                value = result;
             }
             else
             {
@@ -65,7 +78,10 @@ public sealed class Parser
         {
             if (TryConsumeOperator("*"))
             {
-                value *= ParseUnary();
+                var right = ParseUnary();
+                var result = value * right;
+                Record($"{Show(value)} * {Show(right)} = {Show(result)}");
+                value = result;
             }
             else if (TryConsumeOperator("/"))
             {
@@ -75,7 +91,16 @@ public sealed class Parser
                     throw new DivideByZeroException();
                 }
 
-                value /= divisor;
+                var result = value / divisor;
+                Record($"{Show(value)} / {Show(divisor)} = {Show(result)}");
+                value = result;
+            }
+            else if (TryConsumeName("mod"))
+            {
+                var divisor = ParseUnary();
+                var result = BinaryOperations.Mod(value, divisor);
+                Record($"{Show(value)} mod {Show(divisor)} = {Show(result)}");
+                value = result;
             }
             else
             {
@@ -93,7 +118,9 @@ public sealed class Parser
 
         if (TryConsumeOperator("-"))
         {
-            return -ParseUnary();
+            var operand = ParseUnary();
+            Record($"negate {Show(operand)} = {Show(-operand)}");
+            return -operand;
         }
 
         return ParsePower();
@@ -103,9 +130,15 @@ public sealed class Parser
     {
         var baseValue = ParseValue();
 
-        return TryConsumeOperator("^")
-            ? Math.Pow(baseValue, ParseUnary())
-            : baseValue;
+        if (!TryConsumeOperator("^"))
+        {
+            return baseValue;
+        }
+
+        var exponent = ParseUnary();
+        var result = Math.Pow(baseValue, exponent);
+        Record($"{Show(baseValue)} ^ {Show(exponent)} = {Show(result)}");
+        return result;
     }
 
     private double ParseValue()
@@ -141,17 +174,24 @@ public sealed class Parser
 
         if (_library.TryGetFunction(name, out var function))
         {
-            return function(ParseParenthesized());
+            var argument = ParseParenthesized();
+            var result = function(argument);
+            Record($"{name}({Show(argument)}) = {Show(result)}");
+            return result;
         }
 
         if (_library.TryGetAngleFunction(name, _angle, out var angleFunction))
         {
-            return angleFunction(ParseParenthesized());
+            var argument = ParseParenthesized();
+            var result = angleFunction(argument);
+            var unit = _angle == AngleMode.Degrees ? "°" : " rad";
+            Record($"{name}({Show(argument)}{unit}) = {Show(result)}");
+            return result;
         }
 
         if (_library.TryGetBinaryFunction(name, out var binary))
         {
-            return ParseBinaryArguments(binary);
+            return ParseBinaryArguments(name, binary);
         }
 
         throw new FormatException($"Unknown name '{name}'.");
@@ -166,15 +206,24 @@ public sealed class Parser
     }
 
     // Reads "(first, second)" for functions such as mod(17, 5).
-    private double ParseBinaryArguments(Func<double, double, double> function)
+    private double ParseBinaryArguments(string name, Func<double, double, double> function)
     {
         Expect(TokenKind.LeftParen);
         var first = ParseSum();
         Expect(TokenKind.Comma);
         var second = ParseSum();
         Expect(TokenKind.RightParen);
-        return function(first, second);
+
+        var result = function(first, second);
+        Record($"{name}({Show(first)}, {Show(second)}) = {Show(result)}");
+        return result;
     }
+
+    private void Record(string step) => _steps?.Add(step);
+
+    // Shows a number without trailing zeros, using the invariant culture.
+    private static string Show(double value) =>
+        value.ToString("G15", CultureInfo.InvariantCulture);
 
     private void Expect(TokenKind kind)
     {
@@ -189,6 +238,17 @@ public sealed class Parser
     private bool TryConsumeOperator(string op)
     {
         if (Current.Kind != TokenKind.Operator || Current.Text != op)
+        {
+            return false;
+        }
+
+        _position++;
+        return true;
+    }
+
+    private bool TryConsumeName(string name)
+    {
+        if (Current.Kind != TokenKind.Name || Current.Text != name)
         {
             return false;
         }
