@@ -21,6 +21,27 @@ public class HistoryController(ApplicationDbContext db, IClientIdProvider client
         return View(items);
     }
 
+    // Read: the calculator loads these into its HIST screen when the page opens.
+    [HttpGet]
+    public async Task<IActionResult> Recent()
+    {
+        var clientId = clientIds.GetOrCreate();
+
+        var items = await db.CalculationHistory
+            .Where(h => h.ClientId == clientId)
+            .OrderByDescending(h => h.CreatedAt)
+            .Take(50)
+            .Select(h => new
+            {
+                e = h.Expression,
+                r = h.Result.Length > 200 ? h.Result.Substring(0, 200) : h.Result,
+                m = h.Mode
+            })
+            .ToListAsync();
+
+        return Json(items);
+    }
+
     // Create: called by calculator.js after each finished calculation.
     [HttpPost]
     [ValidateAntiForgeryToken]
