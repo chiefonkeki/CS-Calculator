@@ -7,12 +7,23 @@ namespace CSculator.Services.Logic;
 public sealed class LogicParser
 {
     private readonly List<string> _tokens;
+    private readonly IReadOnlyDictionary<string, bool>? _variables;
     private int _position;
 
-    public LogicParser(string expression)
+    // Logic Gates passes no variables. Truth Table passes one value per letter.
+    public LogicParser(string expression, IReadOnlyDictionary<string, bool>? variables = null)
     {
         _tokens = Tokenize(expression);
+        _variables = variables;
     }
+
+    /// <summary>The variables (A to D) used in an expression, in alphabetical order.</summary>
+    public static IReadOnlyList<string> FindVariables(string expression) =>
+        Tokenize(expression)
+            .Where(token => token is "A" or "B" or "C" or "D")
+            .Distinct()
+            .Order()
+            .ToList();
 
     private string Current => _position < _tokens.Count ? _tokens[_position] : "";
 
@@ -130,6 +141,12 @@ public sealed class LogicParser
         if (TryConsume("1"))
         {
             return true;
+        }
+
+        if (_variables is not null && _variables.TryGetValue(Current, out var variable))
+        {
+            _position++;
+            return variable;
         }
 
         if (TryConsume("("))
