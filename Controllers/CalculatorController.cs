@@ -41,7 +41,7 @@ public class CalculatorController(
                 "sci" => Reply(calculator.Evaluate(expression, angleMode)),
                 "sets" => Reply(setCalculator.Evaluate(expression)),
                 "dec" or "bin" or "oct" or "hex" => EvaluateProgrammer(expression, mode),
-                "disc" => Reply(discrete.Evaluate(expression)),
+                "disc" => EvaluateDiscrete(expression),
                 "numtheory" => Reply(numTheory.Evaluate(expression)),
                 "logic" => EvaluateLogic(expression),
                 "truth" => EvaluateTruthTable(expression),
@@ -74,6 +74,12 @@ public class CalculatorController(
     private IActionResult EvaluateLogic(string expression)
     {
         var outcome = logic.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateDiscrete(string expression)
+    {
+        var outcome = discrete.EvaluateWithSteps(expression);
         return Reply(outcome.Result, steps: outcome.Steps);
     }
 
