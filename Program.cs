@@ -4,6 +4,7 @@ using CSculator.Services.Parsing;
 using CSculator.Services.Sets;
 using CSculator.Services.Discrete;
 using CSculator.Services.NumTheory;
+using CSculator.Services.Logic;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,6 +18,7 @@ builder.Services.AddSingleton<ICalculator, Calculator>();
 builder.Services.AddSingleton<ISetCalculator, SetCalculator>();
 builder.Services.AddSingleton<IDiscreteCalculator, DiscreteCalculator>();
 builder.Services.AddSingleton<INumTheoryCalculator, NumTheoryCalculator>();
+builder.Services.AddSingleton<ILogicCalculator, LogicCalculator>();
 
 var app = builder.Build();
 

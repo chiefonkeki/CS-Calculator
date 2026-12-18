@@ -3,6 +3,7 @@ using CSculator.Services.Sets;
 using CSculator.Services.NumTheory;
 using Microsoft.AspNetCore.Mvc;
 using CSculator.Services.Discrete;
+using CSculator.Services.Logic;
 
 namespace CSculator.Controllers;
 
@@ -10,7 +11,8 @@ public class CalculatorController(
     ICalculator calculator,
     ISetCalculator setCalculator,
     IDiscreteCalculator discreteCalculator,
-    INumTheoryCalculator numTheoryCalculator) : Controller
+    INumTheoryCalculator numTheoryCalculator,
+    ILogicCalculator logicCalculator) : Controller
 {
     public IActionResult Index() => View();
 
@@ -36,6 +38,7 @@ public class CalculatorController(
                 "sets" => Reply(setCalculator.Evaluate(expression)),
                 "disc" => Reply(discreteCalculator.Evaluate(expression)),
                 "numtheory" => Reply(numTheoryCalculator.Evaluate(expression)),
+                "logic" => Reply(logicCalculator.Evaluate(expression)),
                 _ => Reply(
                     result: "Not supported yet",
                     error: $"The {mode} calculator mode is not implemented yet.")
