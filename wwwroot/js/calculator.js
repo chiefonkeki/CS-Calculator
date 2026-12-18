@@ -612,6 +612,24 @@ async function saveHistory(mode, expression, result) {
     }
 }
 
+async function loadHistory() {
+  try {
+    const res = await fetch("/History/Recent");
+    if (!res.ok) return;
+
+    const items = await res.json();
+
+    // Only fill it if nothing has been calculated yet this visit.
+    if (items.length && S.log.length === 0) {
+      S.log = items;
+      render();
+    }
+  } catch {
+    // History is optional; the calculator works without it.
+  }
+}
+loadHistory();
+
 function render() {
   const calc = $("#calc");
   calc.classList.toggle("sh", S.shift); calc.classList.toggle("lt", S.shift || S.alpha);
