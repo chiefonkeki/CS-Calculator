@@ -7,11 +7,13 @@ namespace CSculator.Services.Discrete;
 public sealed class DiscreteParser
 {
     private readonly IReadOnlyList<Token> _tokens;
+    private readonly List<string>? _steps;
     private int _position;
 
-    public DiscreteParser(IReadOnlyList<Token> tokens)
+    public DiscreteParser(IReadOnlyList<Token> tokens, List<string>? steps = null)
     {
         _tokens = tokens;
+        _steps = steps;
     }
 
     private Token Current => _tokens[_position];
@@ -31,11 +33,17 @@ public sealed class DiscreteParser
         {
             if (TryConsumeOperator("+"))
             {
-                value = Combine(value, ParseProduct(), (a, b) => a + b, (a, b) => a + b);
+                var right = ParseProduct();
+                var result = Combine(value, right, (a, b) => a + b, (a, b) => a + b);
+                Log(value, "+", right, result);
+                value = result;
             }
             else if (TryConsumeOperator("-"))
             {
-                value = Combine(value, ParseProduct(), (a, b) => a - b, (a, b) => a - b);
+                var right = ParseProduct();
+                var result = Combine(value, right, (a, b) => a - b, (a, b) => a - b);
+                Log(value, "-", right, result);
+                value = result;
             }
             else
             {
@@ -52,17 +60,25 @@ public sealed class DiscreteParser
         {
             if (TryConsumeOperator("*"))
             {
-                value = Combine(value, ParseUnary(), (a, b) => a * b, (a, b) => a * b);
+                var right = ParseUnary();
+                var result = Combine(value, right, (a, b) => a * b, (a, b) => a * b);
+                Log(value, "*", right, result);
+                value = result;
             }
             else if (TryConsumeOperator("/"))
             {
-                value = Divide(value, ParseUnary());
+                var right = ParseUnary();
+                var result = Divide(value, right);
+                Log(value, "/", right, result);
+                value = result;
             }
             else if (TryConsumeOperator("mod"))
             {
                 var divisor = ParseUnary();
-                value = DiscreteValue.Whole(DiscreteOperations.Mod(
+                var result = DiscreteValue.Whole(DiscreteOperations.Mod(
                     value.RequireWhole("mod"), divisor.RequireWhole("mod")));
+                Log(value, "mod", divisor, result);
+                value = result;
             }
             else
             {
@@ -91,9 +107,15 @@ public sealed class DiscreteParser
     {
         var value = ParsePostfix();
 
-        return TryConsumeOperator("^")
-            ? Power(value, ParseUnary())
-            : value;
+        if (!TryConsumeOperator("^"))
+        {
+            return value;
+        }
+
+        var exponent = ParseUnary();
+        var result = Power(value, exponent);
+        Log(value, "^", exponent, result);
+        return result;
     }
 
     private DiscreteValue ParsePostfix()
@@ -102,7 +124,9 @@ public sealed class DiscreteParser
 
         while (TryConsumeOperator("!"))
         {
-            value = DiscreteValue.Whole(DiscreteOperations.Factorial(value.RequireWhole("Factorial")));
+            var result = DiscreteValue.Whole(DiscreteOperations.Factorial(value.RequireWhole("Factorial")));
+            _steps?.Add($"{value}! = {result}");
+            value = result;
         }
 
         return value;
@@ -148,8 +172,13 @@ public sealed class DiscreteParser
         }
 
         Expect(TokenKind.RightParen);
-        return Apply(name, args);
+        var result = Apply(name, args);
+        _steps?.Add($"{name}({string.Join(", ", args)}) = {result}");
+        return result;
     }
+
+    private void Log(DiscreteValue left, string op, DiscreteValue right, DiscreteValue result) =>
+        _steps?.Add($"{left} {op} {right} = {result}");
 
     private static DiscreteValue Apply(string name, List<DiscreteValue> args)
     {

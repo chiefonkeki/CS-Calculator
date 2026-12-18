@@ -3,35 +3,58 @@ using CSculator.Services.Parsing;
 namespace CSculator.Services.Sets;
 
 /// <summary>
-/// Evaluates set tokens. Precedence, from lowest to highest:
+/// Evaluates set tokens. Supports assignment (A = {1, 2}), named sets, and the operators
+/// ∪, ∩, \, and ⊂. When a steps list is supplied, each operation is recorded.
 ///
-///   expression := union ('⊂' union)?      (subset check, returns True or False)
-///   union      := intersection (('∪' | '\') intersection)*
+///   statement    := name '=' union | union ('⊂' union)?
+///   union        := intersection (('∪' | '\') intersection)*
 ///   intersection := atom ('∩' atom)*
-///   atom       := '{' elements? '}' | '(' union ')'
-///   element    := '-'? number
+///   atom         := '{' elements? '}' | '(' union ')' | name
 /// </summary>
 public sealed class SetParser
 {
     private readonly IReadOnlyList<Token> _tokens;
+    private readonly SetMemory _memory;
+    private readonly List<string>? _steps;
     private int _position;
 
-    public SetParser(IReadOnlyList<Token> tokens)
+    public SetParser(IReadOnlyList<Token> tokens, SetMemory memory, List<string>? steps = null)
     {
         _tokens = tokens;
+        _memory = memory;
+        _steps = steps;
     }
 
     private Token Current => _tokens[_position];
 
     public string Parse()
     {
+        // Assignment: NAME = set. The set is stored, and the result shows the stored value.
+        if (Current.Kind == TokenKind.Name && _tokens[_position + 1] is { Kind: TokenKind.Operator, Text: "=" })
+        {
+            var name = Current.Text;
+            _position += 2;
+
+            var value = ParseUnion();
+            Expect(TokenKind.End);
+
+            _memory.Store(name, value);
+            var text = SetOperations.Format(value);
+            _steps?.Add($"{name} = {text}");
+            return text;
+        }
+
         var left = ParseUnion();
 
         if (TryConsumeOperator("⊂"))
         {
             var right = ParseUnion();
             Expect(TokenKind.End);
-            return SetOperations.IsSubset(left, right) ? "True" : "False";
+
+            var isSubset = SetOperations.IsSubset(left, right);
+            var text = isSubset ? "True" : "False";
+            _steps?.Add($"{SetOperations.Format(left)} ⊂ {SetOperations.Format(right)} = {text}");
+            return text;
         }
 
         Expect(TokenKind.End);
@@ -46,11 +69,11 @@ public sealed class SetParser
         {
             if (TryConsumeOperator("∪"))
             {
-                value = SetOperations.Union(value, ParseIntersection());
+                value = Binary("∪", value, ParseIntersection(), SetOperations.Union);
             }
             else if (TryConsumeOperator("\\"))
             {
-                value = SetOperations.Difference(value, ParseIntersection());
+                value = Binary("\\", value, ParseIntersection(), SetOperations.Difference);
             }
             else
             {
@@ -65,7 +88,7 @@ public sealed class SetParser
 
         while (TryConsumeOperator("∩"))
         {
-            value = SetOperations.Intersection(value, ParseAtom());
+            value = Binary("∩", value, ParseAtom(), SetOperations.Intersection);
         }
 
         return value;
@@ -86,7 +109,20 @@ public sealed class SetParser
             return value;
         }
 
-        throw new FormatException("Expected a set such as {1, 2} or a '('.");
+        if (Current.Kind == TokenKind.Name)
+        {
+            var name = Current.Text;
+            _position++;
+
+            if (!_memory.TryGet(name, out var stored))
+            {
+                throw new FormatException($"Undefined set '{name}'.");
+            }
+
+            return new SortedSet<double>(stored);
+        }
+
+        throw new FormatException("Expected a set such as {1, 2}, a set name, or a '('.");
     }
 
     // literal := '{' (element (',' element)*)? '}'
@@ -120,6 +156,17 @@ public sealed class SetParser
         }
 
         return sign * _tokens[_position++].Value;
+    }
+
+    private SortedSet<double> Binary(
+        string symbol,
+        SortedSet<double> a,
+        SortedSet<double> b,
+        Func<SortedSet<double>, SortedSet<double>, SortedSet<double>> operation)
+    {
+        var result = operation(a, b);
+        _steps?.Add($"{SetOperations.Format(a)} {symbol} {SetOperations.Format(b)} = {SetOperations.Format(result)}");
+        return result;
     }
 
     private void Expect(TokenKind kind)

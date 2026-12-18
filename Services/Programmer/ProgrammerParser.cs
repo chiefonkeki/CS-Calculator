@@ -18,11 +18,13 @@ namespace CSculator.Services.Programmer;
 public sealed class ProgrammerParser
 {
     private readonly IReadOnlyList<ProgrammerToken> _tokens;
+    private readonly List<string>? _steps;
     private int _position;
 
-    public ProgrammerParser(IReadOnlyList<ProgrammerToken> tokens)
+    public ProgrammerParser(IReadOnlyList<ProgrammerToken> tokens, List<string>? steps = null)
     {
         _tokens = tokens;
+        _steps = steps;
     }
 
     private ProgrammerToken Current => _tokens[_position];
@@ -42,11 +44,17 @@ public sealed class ProgrammerParser
         {
             if (TryConsume("|") || TryConsume("OR"))
             {
-                value |= ParseXor();
+                var right = ParseXor();
+                var result = value | right;
+                Log(value, "OR", right, result);
+                value = result;
             }
             else if (TryConsume("NOR"))
             {
-                value = ~(value | ParseXor());
+                var right = ParseXor();
+                var result = ~(value | right);
+                Log(value, "NOR", right, result);
+                value = result;
             }
             else
             {
@@ -61,7 +69,10 @@ public sealed class ProgrammerParser
 
         while (TryConsume("^") || TryConsume("XOR"))
         {
-            value ^= ParseAnd();
+            var right = ParseAnd();
+            var result = value ^ right;
+            Log(value, "XOR", right, result);
+            value = result;
         }
 
         return value;
@@ -75,11 +86,17 @@ public sealed class ProgrammerParser
         {
             if (TryConsume("&") || TryConsume("AND"))
             {
-                value &= ParseShift();
+                var right = ParseShift();
+                var result = value & right;
+                Log(value, "AND", right, result);
+                value = result;
             }
             else if (TryConsume("NAND"))
             {
-                value = ~(value & ParseShift());
+                var right = ParseShift();
+                var result = ~(value & right);
+                Log(value, "NAND", right, result);
+                value = result;
             }
             else
             {
@@ -96,11 +113,17 @@ public sealed class ProgrammerParser
         {
             if (TryConsume("<<"))
             {
-                value <<= ShiftCount(ParseSum());
+                var count = ShiftCount(ParseSum());
+                var result = value << count;
+                Log(value, "<<", count, result);
+                value = result;
             }
             else if (TryConsume(">>"))
             {
-                value >>= ShiftCount(ParseSum());
+                var count = ShiftCount(ParseSum());
+                var result = value >> count;
+                Log(value, ">>", count, result);
+                value = result;
             }
             else
             {
@@ -117,11 +140,17 @@ public sealed class ProgrammerParser
         {
             if (TryConsume("+"))
             {
-                value = checked(value + ParseProduct());
+                var right = ParseProduct();
+                var result = checked(value + right);
+                Log(value, "+", right, result);
+                value = result;
             }
             else if (TryConsume("-"))
             {
-                value = checked(value - ParseProduct());
+                var right = ParseProduct();
+                var result = checked(value - right);
+                Log(value, "-", right, result);
+                value = result;
             }
             else
             {
@@ -138,15 +167,24 @@ public sealed class ProgrammerParser
         {
             if (TryConsume("*"))
             {
-                value = checked(value * ParseUnary());
+                var right = ParseUnary();
+                var result = checked(value * right);
+                Log(value, "*", right, result);
+                value = result;
             }
             else if (TryConsume("/"))
             {
-                value = Divide(value, ParseUnary());
+                var right = ParseUnary();
+                var result = Divide(value, right);
+                Log(value, "/", right, result);
+                value = result;
             }
             else if (TryConsume("%") || TryConsume("MOD"))
             {
-                value = Remainder(value, ParseUnary());
+                var right = ParseUnary();
+                var result = Remainder(value, right);
+                Log(value, "MOD", right, result);
+                value = result;
             }
             else
             {
@@ -164,7 +202,10 @@ public sealed class ProgrammerParser
 
         if (TryConsume("~") || TryConsume("NOT"))
         {
-            return ~ParseUnary();
+            var operand = ParseUnary();
+            var result = ~operand;
+            _steps?.Add($"NOT {operand} = {result}");
+            return result;
         }
 
         if (TryConsume("+"))
@@ -178,7 +219,9 @@ public sealed class ProgrammerParser
             Expect(ProgrammerTokenKind.LeftParen);
             var inner = ParseOr();
             Expect(ProgrammerTokenKind.RightParen);
-            return checked(-inner);
+            var result = checked(-inner);
+            _steps?.Add($"TWOS({inner}) = {result}");
+            return result;
         }
 
         return ParseValue();
@@ -201,6 +244,9 @@ public sealed class ProgrammerParser
 
         throw new FormatException("Expected a number or '('.");
     }
+
+    private void Log(long left, string op, long right, long result) =>
+        _steps?.Add($"{left} {op} {right} = {result}");
 
     // Integer division truncates toward zero, as in C#.
     private static long Divide(long a, long b)

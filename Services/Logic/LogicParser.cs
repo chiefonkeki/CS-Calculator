@@ -8,13 +8,18 @@ public sealed class LogicParser
 {
     private readonly List<string> _tokens;
     private readonly IReadOnlyDictionary<string, bool>? _variables;
+    private readonly List<string>? _steps;
     private int _position;
 
     // Logic Gates passes no variables. Truth Table passes one value per letter.
-    public LogicParser(string expression, IReadOnlyDictionary<string, bool>? variables = null)
+    public LogicParser(
+        string expression,
+        IReadOnlyDictionary<string, bool>? variables = null,
+        List<string>? steps = null)
     {
         _tokens = Tokenize(expression);
         _variables = variables;
+        _steps = steps;
     }
 
     /// <summary>The variables (A to D) used in an expression, in alphabetical order.</summary>
@@ -45,7 +50,10 @@ public sealed class LogicParser
 
         while (TryConsume("↔"))
         {
-            value = value == ParseImplication();
+            var right = ParseImplication();
+            var result = value == right;
+            Log(value, "↔", right, result);
+            value = result;
         }
 
         return value;
@@ -58,7 +66,9 @@ public sealed class LogicParser
         if (TryConsume("→"))
         {
             var then = ParseImplication();
-            return !value || then;
+            var result = !value || then;
+            Log(value, "→", then, result);
+            return result;
         }
 
         return value;
@@ -74,11 +84,17 @@ public sealed class LogicParser
         {
             if (TryConsume("OR"))
             {
-                value |= ParseXor();
+                var right = ParseXor();
+                var result = value | right;
+                Log(value, "OR", right, result);
+                value = result;
             }
             else if (TryConsume("NOR"))
             {
-                value = !(value | ParseXor());
+                var right = ParseXor();
+                var result = !(value | right);
+                Log(value, "NOR", right, result);
+                value = result;
             }
             else
             {
@@ -95,11 +111,17 @@ public sealed class LogicParser
         {
             if (TryConsume("XOR"))
             {
-                value ^= ParseAnd();
+                var right = ParseAnd();
+                var result = value ^ right;
+                Log(value, "XOR", right, result);
+                value = result;
             }
             else if (TryConsume("XNOR"))
             {
-                value = !(value ^ ParseAnd());
+                var right = ParseAnd();
+                var result = !(value ^ right);
+                Log(value, "XNOR", right, result);
+                value = result;
             }
             else
             {
@@ -116,11 +138,17 @@ public sealed class LogicParser
         {
             if (TryConsume("AND"))
             {
-                value &= ParseNot();
+                var right = ParseNot();
+                var result = value & right;
+                Log(value, "AND", right, result);
+                value = result;
             }
             else if (TryConsume("NAND"))
             {
-                value = !(value & ParseNot());
+                var right = ParseNot();
+                var result = !(value & right);
+                Log(value, "NAND", right, result);
+                value = result;
             }
             else
             {
@@ -129,7 +157,18 @@ public sealed class LogicParser
         }
     }
 
-    private bool ParseNot() => TryConsume("NOT") ? !ParseNot() : ParseValue();
+    private bool ParseNot()
+    {
+        if (TryConsume("NOT"))
+        {
+            var operand = ParseNot();
+            var result = !operand;
+            _steps?.Add($"NOT {Bit(operand)} = {Bit(result)}");
+            return result;
+        }
+
+        return ParseValue();
+    }
 
     private bool ParseValue()
     {
@@ -163,6 +202,11 @@ public sealed class LogicParser
 
         throw Invalid();
     }
+
+    private void Log(bool left, string op, bool right, bool result) =>
+        _steps?.Add($"{Bit(left)} {op} {Bit(right)} = {Bit(result)}");
+
+    private static string Bit(bool value) => value ? "1" : "0";
 
     private bool TryConsume(string token)
     {
