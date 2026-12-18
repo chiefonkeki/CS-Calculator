@@ -57,6 +57,18 @@ public class CalculatorTests
         Assert.Equal(expected, _calculator.Evaluate(expression));
     }
 
+    [Theory]
+    [InlineData("mod(17, 5)", "2")]
+    [InlineData("GCD(12, 18)", "6")]
+    [InlineData("LCM(4, 6)", "12")]
+    [InlineData("nCr(5, 2)", "10")]
+    [InlineData("logb(2, 8)", "3")]
+    [InlineData("logb(10, 1000)", "3")]
+    public void Binary_functions_are_evaluated(string expression, string expected)
+    {
+        Assert.Equal(expected, _calculator.Evaluate(expression));
+    }
+
     [Fact]
     public void Constants_are_evaluated()
     {
@@ -65,9 +77,47 @@ public class CalculatorTests
     }
 
     [Theory]
+    [InlineData("sin(30)", "0.5")]
+    [InlineData("sin(90)", "1")]
+    [InlineData("sin(180)", "0")]          // floating-point noise is rounded away
+    [InlineData("cos(60)", "0.5")]
+    [InlineData("cos(0)", "1")]
+    [InlineData("tan(45)", "1")]
+    [InlineData("asin(1)", "90")]
+    [InlineData("acos(1)", "0")]
+    [InlineData("atan(1)", "45")]
+    public void Trig_functions_in_degrees(string expression, string expected)
+    {
+        Assert.Equal(expected, _calculator.Evaluate(expression, AngleMode.Degrees));
+    }
+
+    [Theory]
+    [InlineData("sin(π/2)", "1")]
+    [InlineData("cos(π)", "-1")]
+    [InlineData("asin(1)", "1.570796326795")]   // π/2 rounded to 12 decimals
+    public void Trig_functions_in_radians(string expression, string expected)
+    {
+        Assert.Equal(expected, _calculator.Evaluate(expression, AngleMode.Radians));
+    }
+
+    [Theory]
+    [InlineData("log(100)", "2")]
+    [InlineData("log(1000)", "3")]
+    [InlineData("ln(1)", "0")]
+    [InlineData("ln(e)", "1")]
+    public void Logarithms_are_evaluated(string expression, string expected)
+    {
+        Assert.Equal(expected, _calculator.Evaluate(expression));
+    }
+
+    [Theory]
     [InlineData("1 / 0", Calculator.DivideByZeroMessage)]
     [InlineData("5 / (2 - 2)", Calculator.DivideByZeroMessage)]
     [InlineData("√(-1)", Calculator.UndefinedMessage)]
+    [InlineData("ln(0)", Calculator.UndefinedMessage)]     // -∞ is not finite
+    [InlineData("log(-1)", Calculator.UndefinedMessage)]   // NaN
+    [InlineData("asin(2)", Calculator.UndefinedMessage)]   // outside -1 to 1
+    [InlineData("logb(1, 8)", Calculator.UndefinedMessage)] // base 1 has no logarithm
     public void Invalid_math_returns_error_message(string expression, string expected)
     {
         Assert.Equal(expected, _calculator.Evaluate(expression));

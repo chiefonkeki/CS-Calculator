@@ -11,17 +11,20 @@ namespace CSculator.Services.Parsing;
 ///   unary   := ('+' | '-') unary | power
 ///   power   := value ('^' unary)?        (right-associative)
 ///   value   := number | name | '(' sum ')' | name '(' sum ')'
+///            | name '(' sum ',' sum ')'
 /// </summary>
 public sealed class Parser
 {
     private readonly IReadOnlyList<Token> _tokens;
     private readonly IMathLibrary _library;
+    private readonly AngleMode _angle;
     private int _position;
 
-    public Parser(IReadOnlyList<Token> tokens, IMathLibrary library)
+    public Parser(IReadOnlyList<Token> tokens, IMathLibrary library, AngleMode angle = AngleMode.Degrees)
     {
         _tokens = tokens;
         _library = library;
+        _angle = angle;
     }
 
     private Token Current => _tokens[_position];
@@ -127,7 +130,8 @@ public sealed class Parser
         }
     }
 
-    // A name is either a constant (e, π) or a function call (abs(...), √(...)).
+    // A name is a constant (e, π), a one-argument function (abs, √, log, ln),
+    // an angle function (sin, cos, ...), or a two-argument function (mod, GCD, ...).
     private double ParseName(string name)
     {
         if (_library.TryGetConstant(name, out var constant))
@@ -140,6 +144,16 @@ public sealed class Parser
             return function(ParseParenthesized());
         }
 
+        if (_library.TryGetAngleFunction(name, _angle, out var angleFunction))
+        {
+            return angleFunction(ParseParenthesized());
+        }
+
+        if (_library.TryGetBinaryFunction(name, out var binary))
+        {
+            return ParseBinaryArguments(binary);
+        }
+
         throw new FormatException($"Unknown name '{name}'.");
     }
 
@@ -149,6 +163,17 @@ public sealed class Parser
         var value = ParseSum();
         Expect(TokenKind.RightParen);
         return value;
+    }
+
+    // Reads "(first, second)" for functions such as mod(17, 5).
+    private double ParseBinaryArguments(Func<double, double, double> function)
+    {
+        Expect(TokenKind.LeftParen);
+        var first = ParseSum();
+        Expect(TokenKind.Comma);
+        var second = ParseSum();
+        Expect(TokenKind.RightParen);
+        return function(first, second);
     }
 
     private void Expect(TokenKind kind)
