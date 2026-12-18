@@ -1,4 +1,4 @@
-﻿using CSculator.Services;
+﻿using CSculator.Services.Library;
 using Xunit;
 
 namespace CSculator.Tests;
@@ -6,39 +6,41 @@ namespace CSculator.Tests;
 public class BaseConverterTests
 {
     [Fact]
-    public void HexToDecimal()
+    public void HexToDecimal() =>
+        Assert.Equal(31L, BaseConverter.FromBase("1F", 16));
+
+    [Fact]
+    public void LowercaseLetters_AreAccepted() =>
+        Assert.Equal(255L, BaseConverter.FromBase("ff", 16));
+
+    [Fact]
+    public void DecimalToBinary() =>
+        Assert.Equal("11111111", BaseConverter.ToBase(255, 2));
+
+    [Fact]
+    public void Zero_IsWrittenAsZero() =>
+        Assert.Equal("0", BaseConverter.ToBase(0, 16));
+
+    [Fact]
+    public void NegativeValues_GetMinusSign() =>
+        Assert.Equal("-101", BaseConverter.ToBase(-5, 2));
+
+    [Fact]
+    public void LongMinValue_DoesNotOverflow() =>
+        Assert.Equal("-8000000000000000", BaseConverter.ToBase(long.MinValue, 16));
+
+    [Fact]
+    public void InvalidDigit_IsRejected()
     {
-        var r = BaseConverter.Convert("1F", 16, 10);
-        Assert.Equal("31", r.Value);
+        var ex = Assert.Throws<FormatException>(() => BaseConverter.FromBase("2", 2));
+        Assert.Equal("'2' is not a valid digit in base 2.", ex.Message);
     }
 
     [Fact]
-    public void DecimalToBinary_8Bit()
-    {
-        var r = BaseConverter.Convert("255", 10, 2, 8);
-        Assert.Equal("11111111", r.Value);
-    }
+    public void ValueTooBigForLong_ThrowsOverflow() =>
+        Assert.Throws<OverflowException>(() => BaseConverter.FromBase("FFFFFFFFFFFFFFFFF", 16));
 
     [Fact]
-    public void NegativeFive_TwosComplement()
-    {
-        var r = BaseConverter.Convert("-5", 10, 2, 8, signed: true);
-        Assert.Equal("11111011", r.Value);
-    }
-
-    [Fact]
-    public void InvalidBinaryDigit_IsRejected()
-    {
-        var r = BaseConverter.Convert("2", 2, 10);
-        Assert.False(r.IsValid);
-        Assert.Equal("Binary accepts only 0 and 1.", r.Error);
-    }
-
-    [Fact]
-    public void Overflow_IsFlaggedAndTruncated()
-    {
-        var r = BaseConverter.Convert("300", 10, 2, 8);
-        Assert.True(r.Overflow);
-        Assert.Equal("00101100", r.Value);
-    }
+    public void BadRadix_IsRejected() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => BaseConverter.ToBase(5, 1));
 }
