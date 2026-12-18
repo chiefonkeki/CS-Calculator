@@ -19,6 +19,7 @@ builder.Services.AddSingleton<ISetCalculator, SetCalculator>();
 builder.Services.AddSingleton<IDiscreteCalculator, DiscreteCalculator>();
 builder.Services.AddSingleton<INumTheoryCalculator, NumTheoryCalculator>();
 builder.Services.AddSingleton<ILogicCalculator, LogicCalculator>();
+builder.Services.AddSingleton<ITruthTableCalculator, TruthTableCalculator>();
 
 var app = builder.Build();
 

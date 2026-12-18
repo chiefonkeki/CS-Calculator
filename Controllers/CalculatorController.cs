@@ -12,7 +12,8 @@ public class CalculatorController(
     ISetCalculator setCalculator,
     IDiscreteCalculator discreteCalculator,
     INumTheoryCalculator numTheoryCalculator,
-    ILogicCalculator logicCalculator) : Controller
+    ILogicCalculator logicCalculator,
+    ITruthTableCalculator truthTableCalculator) : Controller
 {
     public IActionResult Index() => View();
 
@@ -39,6 +40,7 @@ public class CalculatorController(
                 "disc" => Reply(discreteCalculator.Evaluate(expression)),
                 "numtheory" => Reply(numTheoryCalculator.Evaluate(expression)),
                 "logic" => Reply(logicCalculator.Evaluate(expression)),
+                "truth" => EvaluateTruthTable(expression),
                 _ => Reply(
                     result: "Not supported yet",
                     error: $"The {mode} calculator mode is not implemented yet.")
@@ -56,15 +58,25 @@ public class CalculatorController(
         return Reply(prog.Result, bases: prog.Bases);
     }
 
+    private IActionResult EvaluateTruthTable(string expression)
+        {
+            var outcome = truthTableCalculator.Build(expression);
+
+            return outcome.Table is null
+                ? Reply("Error", error: outcome.Error)
+                : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table);
+        }
+
     // Builds the JSON shape the front end expects. Steps are not produced by
     // the current engine, so the list is always empty.
-    private JsonResult Reply(string result, object? bases = null, string? error = null) =>
+    private JsonResult Reply(string result, object? table = null, object? bases = null, string? error = null) =>
         Json(new
         {
             result,
             bases,
-            table = (object?)null,
+            table,
             steps = Array.Empty<string>(),
             error
         });
+        
 }
