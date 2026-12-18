@@ -43,7 +43,7 @@ public class CalculatorController(
                 "dec" or "bin" or "oct" or "hex" => EvaluateProgrammer(expression, mode),
                 "disc" => Reply(discrete.Evaluate(expression)),
                 "numtheory" => Reply(numTheory.Evaluate(expression)),
-                "logic" => Reply(logic.Evaluate(expression)),
+                "logic" => EvaluateLogic(expression),
                 "truth" => EvaluateTruthTable(expression),
                 _ => Reply(
                     result: "Not supported yet",
@@ -68,7 +68,13 @@ public class CalculatorController(
 
         return outcome.Table is null
             ? Reply("Error", error: outcome.Error)
-            : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table);
+            : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table, steps: outcome.Steps);
+    }
+
+    private IActionResult EvaluateLogic(string expression)
+    {
+        var outcome = logic.EvaluateWithSteps(expression);
+        return Reply(outcome.Result, steps: outcome.Steps);
     }
 
     // Builds the JSON shape the front end expects. Steps are not implemented yet,
