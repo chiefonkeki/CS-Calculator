@@ -413,13 +413,13 @@ if (typeof document === "undefined" || !document.getElementById("calc")) return;
 const $ = (s) => document.querySelector(s);
 
 const evaluateUrl = $("#calc").dataset.evaluateUrl;
-const MODES = JSON.parse($("#calc").dataset.modes || '{"sci":"sci","sets":"sets","base":"base","disc":"disc","numtheory":"numtheory","logic":"logic","truth":"truth"}');
+const MODES = JSON.parse($("#calc").dataset.modes || '{"sci":"sci","sets":"sets","base":"base","disc":"disc","numtheory":"numtheory","logic":"logic","truth":"truth","circuit":"circuit"}');
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
-  { n: "SETS", m: MODES.sets }, { n: "T - TABLE", m: "ttable" }, { n: "BASE CONVERSION", m: MODES.base },
-  { n: "LOGIC GATES", m: MODES.logic }, { n: "DISCRETE", m: MODES.disc },
-  { n: "NUM THEORY", m: MODES.numtheory }, { n: "SCIENTIFIC", m: MODES.sci }, { n: "TABLE INSERT", m: "tin" },
+  { n: "SCIENTIFIC", m: MODES.sci }, { n: "SETS", m: MODES.sets }, { n: "BASE CONVERSION", m: MODES.base },
+  { n: "LOGIC GATES", m: MODES.logic }, { n: "T - TABLE", m: "ttable" }, { n: "CIRCUIT", m: MODES.circuit },
+  { n: "DISCRETE", m: MODES.disc }, { n: "NUM THEORY", m: MODES.numtheory }, { n: "TABLE INSERT", m: "tin" },
   { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
   { n: () => "BITS: " + S.bits, m: "bits" },
   { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
@@ -428,9 +428,10 @@ const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
 const BASE_TYPES = ["dec", "hex", "oct", "bin"];
 const S = {
   view: "calc", mode: MODES.sci, baseType: "dec", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 64, signed: true, ovf: false,
-  result: "", sub: "", table: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
+  result: "", sub: "", table: null, circuit: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
   menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
   log: [], logIdx: 0, logTop: 0,
+  setVars: { A: null, B: null, C: null, U: null },
 };
 function go(v) { if (S.view !== v) S.stack.push(S.view); S.view = v; }
 function back() { S.view = S.stack.pop() || "calc"; }
@@ -477,14 +478,17 @@ const DEF = {
   calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" }, bits: { act: "bits" }, base: { act: "base" },
   up: { act: "up" }, down: { act: "down" }, left: { act: "left" }, right: { act: "right" }, ok: { act: "ok" },
 };
+const SM_LABELS = new Set(["n(", "P(", "TRU", "FAL", "DEL", "EXP", "ANS", "GCD", "LCM", "mod"]);
 $("#keys").innerHTML = RIGHT.map((k, i) => {
   DEF["r" + i] = { i: k[1], si: k[3], act: k[4] };
-  const cls = ["rk", k[3] ? "hs" : "", k[5] || ""].join(" ").trim();
+  const sm = SM_LABELS.has(k[1]) || SM_LABELS.has(k[0]) ? "sm-lbl" : "";
+  const cls = ["rk", k[3] ? "hs" : "", k[5] || "", sm].join(" ").trim();
   return `<button class="${cls}" data-k="r${i}"><b class="a">${lbl(k[0])}</b>${k[3] ? `<b class="s">${lbl(k[2])}</b>` : ""}</button>`;
 }).join("");
 $("#pad").innerHTML = PAD.map((k, i) => {
   DEF["n" + i] = { i: k[1], letter: k[2], act: k[3], si: k[5] };
-  const cls = ["nk", k[4] || "", k[2] ? "hl" : "", k[5] ? "hs" : ""].join(" ").trim();
+  const sm = SM_LABELS.has(k[0]) ? "sm-lbl" : "";
+  const cls = ["nk", k[4] || "", k[2] ? "hl" : "", k[5] ? "hs" : "", sm].join(" ").trim();
   return `<button class="${cls}" data-k="n${i}"><b class="a">${esc(k[0])}</b>${k[5] ? `<b class="s">${esc(k[5])}</b>` : ""}${k[2] ? `<b class="l">${k[2]}</b>` : ""}</button>`;
 }).join("");
 
@@ -498,8 +502,95 @@ function moveCursor(dir) {
 
 const isNumMode = () => [MODES.sci, MODES.base, "bin", "oct", "dec", "hex", MODES.disc, MODES.numtheory].includes(S.mode);
 
-const REMOTE_MODES = new Set([MODES.base, MODES.disc, MODES.numtheory, MODES.logic, "ttable"]);
+const REMOTE_MODES = new Set([MODES.sets, MODES.base, MODES.disc, MODES.numtheory, MODES.logic, "ttable", MODES.circuit]);
 const SERVER_MODE = { ttable: MODES.truth };
+
+const ALWAYS_KEYS = ["shift", "alpha", "mode", "hist", "calc", "up", "down", "left", "right", "ok", "n3", "n4", "n19"];
+const BASE_COMMON_KEYS = ["n8", "n9", "n13", "n14", "n18", "r5", "r6", "r25", "r26", "r27", "r30", "r33", "r39", "iter", "bits", "base"];
+const LOGIC_COMMON_KEYS = ["n10", "n16", "r5", "r6", "r25", "r26", "r27", "r28", "r29", "r30", "r31", "r32", "r33", "iter"];
+
+const MODE_KEYS = {
+  [MODES.sci]: {
+    keys: new Set([
+      ...ALWAYS_KEYS, "inv", "logb",
+      "n0", "n1", "n2", "n5", "n6", "n7", "n8", "n9", "n10", "n11", "n12", "n13", "n14", "n15", "n16", "n17", "n18",
+      "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r13", "r14", "r33", "r34", "r35", "r36", "r38", "r39", "r40", "r41", "r42", "r43", "r44"
+    ]),
+    exprPattern: /^[0-9+\-*\/^().,E\s×÷−a-zA-Zπ√≡]*$/
+  },
+  [MODES.sets]: {
+    keys: new Set([
+      ...ALWAYS_KEYS,
+      "n0", "n1", "n2", "n5", "n6", "n7", "n10", "n11", "n12", "n14", "n16", "n17",
+      "r5", "r6", "r10", "r11", "r12", "r15", "r16", "r17", "r20", "r21", "r22", "r33"
+    ]),
+    exprPattern: /^[0-9\s{},()\-−=∪∩\\∖Δ∆⊂∅Ø′'×nPABCU]*$/
+  },
+  "base:dec": {
+    keys: new Set([...ALWAYS_KEYS, ...BASE_COMMON_KEYS, "n0", "n1", "n2", "n5", "n6", "n7", "n10", "n11", "n12", "n16"]),
+    exprPattern: /^[0-9+\-*\/%&|^~<>()\s×÷−∧∨⊕↑↓¬a-zA-Z]*$/
+  },
+  "base:bin": {
+    keys: new Set([...ALWAYS_KEYS, ...BASE_COMMON_KEYS, "n10", "n16"]),
+    exprPattern: /^[01+\-*\/%&|^~<>()\s×÷−∧∨⊕↑↓¬a-zA-Z]*$/
+  },
+  "base:oct": {
+    keys: new Set([...ALWAYS_KEYS, ...BASE_COMMON_KEYS, "n0", "n5", "n6", "n7", "n10", "n11", "n12", "n16"]),
+    exprPattern: /^[0-7+\-*\/%&|^~<>()\s×÷−∧∨⊕↑↓¬a-zA-Z]*$/
+  },
+  "base:hex": {
+    keys: new Set([...ALWAYS_KEYS, ...BASE_COMMON_KEYS, "n0", "n1", "n2", "n5", "n6", "n7", "n10", "n11", "n12", "n16"]),
+    exprPattern: /^[0-9a-fA-F+\-*\/%&|^~<>()\s×÷−∧∨⊕↑↓¬a-zA-Z]*$/
+  },
+  [MODES.logic]: {
+    keys: new Set([...ALWAYS_KEYS, ...LOGIC_COMMON_KEYS]),
+    exprPattern: /^[01()\s¬∧∨⊕⊙↑↓→⇒↔⇔A-Za-z]*$/
+  },
+  ttable: {
+    keys: new Set([...ALWAYS_KEYS, ...LOGIC_COMMON_KEYS, "n5", "n8", "n11", "n12", "n13", "r21", "r37"]),
+    exprPattern: /^[01A-Da-d+\-*×()\s¬∧∨⊕⊙↑↓→⇒↔⇔′'A-Za-z]*$/
+  },
+  [MODES.circuit]: {
+    keys: new Set([...ALWAYS_KEYS, ...LOGIC_COMMON_KEYS, "n5", "n6", "n7", "n8", "n11", "n12", "n13", "n17", "r21"]),
+    exprPattern: /^[0-9A-Fa-f+\-*×⋅·(),\s¬∧∨⊕⊙↑↓→⇒↔⇔′'A-Za-z]*$/
+  },
+  [MODES.disc]: {
+    keys: new Set([
+      ...ALWAYS_KEYS, "iter",
+      "n0", "n1", "n2", "n5", "n6", "n7", "n8", "n9", "n10", "n11", "n12", "n13", "n14", "n15", "n16", "n17",
+      "r1", "r2", "r3", "r5", "r6", "r7", "r33", "r35", "r36", "r39", "r40", "r41", "r43", "r44"
+    ]),
+    exprPattern: /^[0-9.,+\-*\/^()\s×÷−!a-zA-Z0-9]*$/
+  },
+  [MODES.numtheory]: {
+    keys: new Set([
+      ...ALWAYS_KEYS, "iter",
+      "n0", "n1", "n2", "n5", "n6", "n7", "n10", "n11", "n12", "n14", "n16", "n17",
+      "r5", "r6", "r33", "r39", "r43", "r44"
+    ]),
+    exprPattern: /^[0-9,\-()\sa-zA-Z]*$/
+  }
+};
+
+function modeConfigKey(mode, baseType) {
+  return mode === MODES.base ? `base:${baseType || "dec"}` : mode;
+}
+
+function getModeConfig(mode, baseType) {
+  return MODE_KEYS[modeConfigKey(mode, baseType)] || MODE_KEYS[MODES.sci];
+}
+
+function isKeyAllowed(id) {
+  if (S.view !== "calc") return true;
+  const cfg = getModeConfig(S.mode, S.baseType);
+  return cfg.keys.has(id);
+}
+
+function isExprValidForMode(expr, mode, baseType) {
+  if (!expr) return true;
+  const cfg = getModeConfig(mode, baseType);
+  return cfg.exprPattern.test(expr);
+}
 
 function type(t) {
   if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
@@ -624,7 +715,15 @@ function choose(i) {
   if (m === "ang") S.deg = !S.deg;
   else if (m === "bits") cycleBits();
   else if (m === "sgn") S.signed = !S.signed;
-  else Object.assign(S, { mode: m, buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
+  else {
+    const keepBuf = isExprValidForMode(S.buf, m, S.baseType);
+    Object.assign(S, {
+      mode: m,
+      buf: keepBuf ? S.buf : "",
+      pos: keepBuf ? S.buf.length : 0,
+      result: "", sub: "", table: null, circuit: null, steps: [], done: false
+    });
+  }
   home();
 }
 function menuMove(d) {
@@ -712,6 +811,7 @@ const ACT = {
 };
 
 function press(id) {
+  if (!isKeyAllowed(id)) return;
   const d = DEF[id]; if (!d) return;
   const sh = S.shift, lt = S.alpha;
   let text = d.i, act = d.act;
@@ -785,8 +885,18 @@ function render() {
   const baseBtn = $("#base-toggle");
   if (baseBtn) {
     baseBtn.textContent = S.baseType.toUpperCase();
-    baseBtn.disabled = S.mode !== MODES.base;
   }
+  document.querySelectorAll("#calc button[data-k]").forEach((btn) => {
+    const allowed = isKeyAllowed(btn.dataset.k);
+    btn.disabled = !allowed;
+    if (allowed) {
+      btn.removeAttribute("aria-disabled");
+      btn.removeAttribute("title");
+    } else {
+      btn.setAttribute("aria-disabled", "true");
+      btn.title = `Not available in ${label || S.mode} mode`;
+    }
+  });
   const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD"),
   [MODES.base, "bin", "oct", "dec", "hex"].includes(S.mode) && `${S.baseType.toUpperCase()} ${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
   S.done && S.ovf && "OVF"].filter(Boolean).join(" ");
@@ -863,7 +973,7 @@ document.addEventListener("keydown", (e) => {
   const id = KEYMAP[e.key];
   if (id) {
     e.preventDefault();
-    press(id);
+    if (isKeyAllowed(id)) press(id);
     return;
   }
 

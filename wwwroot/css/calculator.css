@@ -29,6 +29,11 @@ button:focus-visible { outline: calc(var(--u) * 2) solid #2f7bf5; outline-offset
 
 .calc {
   --u: calc(100cqw / 852);
+  --key-h: calc(var(--u) * 44);
+  --key-gap-x: calc(var(--u) * 6);
+  --key-gap-y: calc(var(--u) * 18);
+  --key-radius: calc(var(--u) * 8);
+  --key-font: calc(var(--u) * 28);
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: calc(var(--u) * 14);
@@ -153,40 +158,50 @@ button:focus-visible { outline: calc(var(--u) * 2) solid #2f7bf5; outline-offset
 
 .pad {
   display: grid; grid-template-columns: repeat(5, 1fr);
-  grid-auto-rows: calc(var(--u) * 46);
-  column-gap: calc(var(--u) * 6); row-gap: calc(var(--u) * 20.5);
-  margin-top: calc(var(--u) * 19.5);
+  grid-auto-rows: var(--key-h);
+  column-gap: var(--key-gap-x); row-gap: var(--key-gap-y);
+  margin-top: calc(var(--u) * 18);
 }
 .nk {
   position: relative;
-  display: flex; align-items: center; justify-content: center; padding: 0;
-  border: calc(var(--u) * 1) solid #9aa2b1; border-radius: calc(var(--u) * 8);
+  display: flex; align-items: center; justify-content: center; padding: 0 calc(var(--u) * 3);
+  border: calc(var(--u) * 1) solid #9aa2b1; border-radius: var(--key-radius);
   background: linear-gradient(var(--num-top), var(--num-bot)); color: #15171c;
-  font-size: calc(var(--u) * 34); font-weight: 400;
+  font-size: var(--key-font); font-weight: 400; line-height: 1;
+  white-space: nowrap; overflow: hidden;
 }
 .nk.wh { background: linear-gradient(var(--op-top), var(--op-bot)); border-color: #b3bac6; }
 
 /* ---------- function keys (right half) ---------- */
 .keys {
   display: grid; grid-template-columns: repeat(5, 1fr);
-  grid-template-rows: repeat(9, calc(var(--u) * 44));
-  column-gap: calc(var(--u) * 6); row-gap: calc(var(--u) * 22.5);
+  grid-template-rows: repeat(9, var(--key-h));
+  column-gap: var(--key-gap-x); row-gap: var(--key-gap-y);
   align-content: start;
 }
 .rk {
   position: relative;
-  display: flex; align-items: center; justify-content: center; padding: 0;
+  display: flex; align-items: center; justify-content: center; padding: 0 calc(var(--u) * 3);
   border: calc(var(--u) * 1.5) solid var(--key-dark-edge);
   border-bottom-color: #3a3a3a;
-  border-radius: calc(var(--u) * 8); color: var(--key-text);
+  border-radius: var(--key-radius); color: var(--key-text);
   background: linear-gradient(var(--key-dark-top), var(--key-dark-bot));
-  font-size: calc(var(--u) * 34); font-weight: 400; line-height: 1;
+  font-size: var(--key-font); font-weight: 400; line-height: 1;
+  white-space: nowrap; overflow: hidden;
 }
-.rk.tl { font-size: calc(var(--u) * 24); letter-spacing: calc(var(--u) * -1); }
-.rk:active, .nk:active, .pill:active { transform: translateY(calc(var(--u) * 2)); }
+.rk.tl { font-size: calc(var(--u) * 22); letter-spacing: calc(var(--u) * -1); }
+.rk.sm-lbl, .nk.sm-lbl { font-size: calc(var(--u) * 20); }
+.rk:active:not(:disabled), .nk:active:not(:disabled), .pill:active:not(:disabled) { transform: translateY(calc(var(--u) * 2)); }
+.calc button:disabled,
+.calc button[aria-disabled="true"] {
+  opacity: 0.25;
+  cursor: not-allowed;
+  filter: grayscale(0.75);
+  transform: none;
+}
 
 /* label wrapper: inline row so glyph pieces line up */
-.rk b, .nk b { display: inline-flex; align-items: center; font-weight: inherit; height: 1em; }
+.rk b, .nk b { display: inline-flex; align-items: center; justify-content: center; font-weight: inherit; height: 1em; white-space: nowrap; }
 
 /* alpha letters: small, in the top-right corner of the digit key */
 .nk b.l {
@@ -214,17 +229,17 @@ button:focus-visible { outline: calc(var(--u) * 2) solid #2f7bf5; outline-offset
 .x { width: 1.05em; height: .75em; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .sf { font-family: var(--serif); font-size: 1.12em; font-weight: 400; }
 
-@media (max-aspect-ratio: 1/1) {
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
   .stage { width: min(100vw, calc(100dvh * 440 / 1085)); }
   .calc {
     --u: calc(100cqw / 440);
+    --key-gap-y: calc(var(--u) * 12);
     grid-template-columns: 1fr;
-    row-gap: calc(var(--u) * 22);
-    padding: calc(var(--u) * 12) calc(var(--u) * 16) calc(var(--u) * 16);
+    row-gap: calc(var(--u) * 20);
+    padding: calc(var(--u) * 12) calc(var(--u) * 14) calc(var(--u) * 16);
   }
   .lcd { width: 100%; margin: 0; }
-  .ctl { margin-top: calc(var(--u) * 20); }
-  .keys { row-gap: calc(var(--u) * 12); }
+  .ctl { margin-top: calc(var(--u) * 16); }
 }
 
 /* Shift and alpha hints: subtle secondary labels on keys when idle. */

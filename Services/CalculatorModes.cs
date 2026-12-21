@@ -14,4 +14,5 @@ public static class CalculatorModes
     public const string NumberTheory = "numtheory";
     public const string Logic = "logic";
     public const string TruthTable = "truth";
+    public const string Circuit = "circuit";
 }
