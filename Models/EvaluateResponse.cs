@@ -6,4 +6,5 @@ public sealed record EvaluateResponse(
     object? Bases = null,
     object? Table = null,
     IReadOnlyList<string>? Steps = null,
-    string? Error = null);
+    string? Error = null,
+    object? Circuit = null);

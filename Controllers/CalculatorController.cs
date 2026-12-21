@@ -19,6 +19,7 @@ public class CalculatorController(
     INumTheoryCalculator numTheory,
     ILogicCalculator logic,
     ITruthTableCalculator truthTable,
+    ILogicCircuitService circuitService,
     ILogger<CalculatorController> logger) : Controller
 {
     private static readonly string[] StepsNotSupported = ["Steps are not supported for this mode."];
@@ -64,6 +65,7 @@ public class CalculatorController(
                 CalculatorModes.NumberTheory => EvaluateNumTheory(expression, steps),
                 CalculatorModes.Logic => EvaluateLogic(expression, steps),
                 CalculatorModes.TruthTable => EvaluateTruthTable(expression, steps),
+                CalculatorModes.Circuit => EvaluateCircuit(expression, steps),
                 _ => Reply(
                     result: "Not supported yet",
                     error: $"The {mode} calculator mode is not implemented yet.")
@@ -145,16 +147,28 @@ public class CalculatorController(
         return Reply(outcome.Result, steps: includeSteps ? outcome.Steps : null);
     }
 
+    private IActionResult EvaluateCircuit(string expression, bool includeSteps)
+    {
+        var analysis = circuitService.Analyze(expression);
+        return Reply(
+            analysis.SimplifiedExpression,
+            table: analysis.Table,
+            steps: includeSteps ? analysis.Steps : null,
+            circuit: analysis);
+    }
+
     private JsonResult Reply(
         string result,
         object? table = null,
         object? bases = null,
         string? error = null,
-        IReadOnlyList<string>? steps = null) =>
+        IReadOnlyList<string>? steps = null,
+        object? circuit = null) =>
         Json(new EvaluateResponse(
             Result: result,
             Bases: bases,
             Table: table,
             Steps: steps ?? Array.Empty<string>(),
-            Error: error));
+            Error: error,
+            Circuit: circuit));
 }

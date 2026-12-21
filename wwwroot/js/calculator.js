@@ -689,6 +689,8 @@ async function runRemote(withSteps) {
 
   Object.assign(S, {
     result: text, sub, table,
+    circuit: data.circuit && !data.error ? data.circuit : null,
+    circuitView: "simplified",
     steps: data.steps || [], si: 0, done: true
   });
 
@@ -945,7 +947,160 @@ function render() {
     h += S.table || S.result || S.sub ? `<div class="sub">${esc(S.sub)}</div>` : "";
   }
   $("#lcd").innerHTML = h;
+  renderCircuitPanel();
 }
+
+function gateShapeSvg(node, x, y, w, h) {
+  const cy = y + h / 2;
+  const stroke = 'stroke="#1b1d1a" stroke-width="2" fill="#eef2f8"';
+  const bubble = (bx, by) => `<circle cx="${bx}" cy="${by}" r="4" fill="#c8cec0" stroke="#1b1d1a" stroke-width="2"/>`;
+  switch (node.kind) {
+    case "INPUT":
+    case "CONST":
+      return `<rect x="${x}" y="${y + 4}" width="${w}" height="${h - 8}" rx="6" fill="#cdd3df" stroke="#1b1d1a" stroke-width="2"/>` +
+             `<text x="${x + w / 2}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="700" fill="#1b1d1a">${esc(node.label)}</text>`;
+    case "OUTPUT":
+      return `<rect x="${x}" y="${y + 4}" width="${w}" height="${h - 8}" rx="12" fill="#4fd658" stroke="#1b1d1a" stroke-width="2"/>` +
+             `<text x="${x + w / 2}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="700" fill="#0d1f0e">${esc(node.label)}</text>`;
+    case "NOT":
+      return `<polygon points="${x},${y + 4} ${x + w - 10},${cy} ${x},${y + h - 4}" ${stroke}/>` + bubble(x + w - 5, cy);
+    case "AND":
+    case "NAND": {
+      const endX = node.kind === "NAND" ? x + w - 8 : x + w;
+      const d = `M${x},${y + 2} L${x + (endX - x) * 0.52},${y + 2} A${(endX - x) * 0.48},${(h - 4) / 2} 0 0 1 ${x + (endX - x) * 0.52},${y + h - 2} L${x},${y + h - 2} Z`;
+      return `<path d="${d}" ${stroke}/>` + (node.kind === "NAND" ? bubble(x + w - 4, cy) : "");
+    }
+    case "OR":
+    case "NOR":
+    case "XOR":
+    case "XNOR": {
+      const neg = node.kind === "NOR" || node.kind === "XNOR";
+      const hasXor = node.kind === "XOR" || node.kind === "XNOR";
+      const gx = hasXor ? x + 6 : x;
+      const endX = neg ? x + w - 8 : x + w;
+      const d = `M${gx},${y + 2} Q${gx + (endX - gx) * 0.55},${y + 2} ${endX},${cy} Q${gx + (endX - gx) * 0.55},${y + h - 2} ${gx},${y + h - 2} Q${gx + 10},${cy} ${gx},${y + 2} Z`;
+      const xorArc = hasXor ? `<path d="M${x},${y + 2} Q${x + 10},${cy} ${x},${y + h - 2}" fill="none" stroke="#1b1d1a" stroke-width="2"/>` : "";
+      return xorArc + `<path d="${d}" ${stroke}/>` + (neg ? bubble(x + w - 4, cy) : "");
+    }
+    default:
+      return `<rect x="${x}" y="${y + 2}" width="${w}" height="${h - 4}" rx="4" ${stroke}/>` +
+             `<text x="${x + w / 2}" y="${cy + 4}" text-anchor="middle" font-size="11" fill="#1b1d1a">${esc(node.label)}</text>`;
+  }
+}
+
+function renderCircuitPanel() {
+  const panel = $("#circuit-panel");
+  if (!panel) return;
+  if (S.mode !== MODES.circuit || !S.circuit) {
+    panel.hidden = true;
+    return;
+  }
+
+  panel.hidden = false;
+  const isTyped = S.circuitView === "typed";
+  const graph = isTyped ? S.circuit.asTypedCircuit : S.circuit.simplifiedCircuit;
+  const exprText = isTyped ? S.circuit.expression : S.circuit.simplifiedExpression;
+
+  document.querySelectorAll("[data-circuit-view]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.circuitView === S.circuitView);
+  });
+
+  const counts = Object.entries(graph.gateCounts || {}).map(([k, v]) => `${k}: ${v}`).join(" | ") || "Direct wire (0 gates)";
+  $("#circuit-counts").textContent = `${exprText}  •  Gates: ${counts}`;
+
+  const layers = new Map();
+  graph.nodes.forEach((n) => {
+    if (!layers.has(n.layer)) layers.set(n.layer, []);
+    layers.get(n.layer).push(n);
+  });
+
+  const layerKeys = [...layers.keys()].sort((a, b) => a - b);
+  const colW = 140, nodeW = 58, nodeH = 38, rowGap = 24, padX = 24, padY = 24;
+  const maxRows = Math.max(1, ...layerKeys.map((k) => layers.get(k).length));
+  const svgW = Math.max(320, padX * 2 + layerKeys.length * colW - (colW - nodeW));
+  const svgH = Math.max(140, padY * 2 + maxRows * (nodeH + rowGap) - rowGap);
+
+  const pos = new Map();
+  layerKeys.forEach((lk, ci) => {
+    const col = layers.get(lk);
+    const totalH = col.length * nodeH + (col.length - 1) * rowGap;
+    const startY = (svgH - totalH) / 2;
+    col.forEach((n, ri) => {
+      pos.set(n.id, { x: padX + ci * colW, y: startY + ri * (nodeH + rowGap) });
+    });
+  });
+
+  const wires = graph.edges.map((e, idx) => {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b) return "";
+    const targetNode = graph.nodes.find((n) => n.id === e.to);
+    const isSinglePin = !targetNode || targetNode.kind === "NOT" || targetNode.kind === "OUTPUT";
+    const x1 = a.x + nodeW, y1 = a.y + nodeH / 2;
+    const x2 = b.x, y2 = b.y + (isSinglePin ? nodeH / 2 : (e.targetPin === 0 ? nodeH * 0.3 : nodeH * 0.7));
+    const laneOffset = ((idx % 5) - 2) * 6;
+    const midX = x1 + (x2 - x1) / 2 + laneOffset;
+    return `<path d="M${x1},${y1} L${midX},${y1} L${midX},${y2} L${x2},${y2}" fill="none" stroke="#1b1d1a" stroke-width="2" stroke-linejoin="round"/>`;
+  }).join("");
+
+  const shapes = graph.nodes.map((n) => {
+    const p = pos.get(n.id);
+    const lblText = !["INPUT", "CONST", "OUTPUT"].includes(n.kind)
+      ? `<text x="${p.x + nodeW / 2}" y="${p.y + nodeH + 12}" text-anchor="middle" font-size="10" fill="#1b1d1a">${esc(n.kind)}</text>`
+      : "";
+    return gateShapeSvg(n, p.x, p.y, nodeW, nodeH) + lblText;
+  }).join("");
+
+  $("#circuit-svg-wrap").innerHTML = `<svg id="circuit-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}">${wires}${shapes}</svg>`;
+
+  if (S.table) {
+    $("#circuit-table-wrap").innerHTML = tableHTML(S.table);
+  } else {
+    $("#circuit-table-wrap").innerHTML = "";
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest("[data-circuit-view]");
+  if (tab) {
+    S.circuitView = tab.dataset.circuitView;
+    renderCircuitPanel();
+    return;
+  }
+  if (e.target.id === "dl-svg") {
+    const svg = $("#circuit-svg");
+    if (!svg) return;
+    const blob = new Blob([svg.outerHTML], { type: "image/svg+xml;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "logic-circuit.svg";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } else if (e.target.id === "dl-png") {
+    const svg = $("#circuit-svg");
+    if (!svg) return;
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([svg.outerHTML], { type: "image/svg+xml;charset=utf-8" }));
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = svg.viewBox.baseVal.width || 600;
+      c.height = svg.viewBox.baseVal.height || 300;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#c8cec0";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      c.toBlob((b) => {
+        if (!b) return;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(b);
+        a.download = "logic-circuit.png";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+    };
+    img.src = url;
+  }
+});
 
 $("#calc").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.k) press(b.dataset.k); });
 

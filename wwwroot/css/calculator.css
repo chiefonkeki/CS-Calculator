@@ -288,4 +288,64 @@ b.l {
   height: 1em;
 }
 .calc.lt .hs > b.s { display: none !important; }
+
+/* ---------- Logic circuit panel ---------- */
+.circuit-panel {
+  margin-top: calc(var(--u) * 14);
+  padding: 14px;
+  background: #141414;
+  border: 1px solid var(--key-dark-edge);
+  border-radius: 8px;
+  color: var(--key-text);
+  font-family: var(--mono);
+}
+.circuit-panel[hidden] { display: none; }
+.circuit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.circuit-tabs, .circuit-actions { display: flex; gap: 8px; }
+.circuit-bar .pill {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 14px;
+}
+.circuit-tab.on { border-color: var(--alpha); color: var(--alpha); }
+.circuit-counts { font-size: 12px; color: var(--lcd); }
+.circuit-body {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.circuit-svg-wrap {
+  background: var(--lcd);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 10px;
+  overflow-x: auto;
+}
+.circuit-svg-wrap svg { display: block; max-width: 100%; height: auto; }
+.circuit-table-wrap {
+  background: var(--lcd);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 8px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+}
+.circuit-table-wrap table { border-collapse: collapse; width: 100%; }
+.circuit-table-wrap th, .circuit-table-wrap td {
+  border: 1px solid var(--ink);
+  padding: 2px 6px;
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .circuit-body { grid-template-columns: 1fr; }
+}
 .calc.lt .hl > b.l { display: inline-flex !important; }

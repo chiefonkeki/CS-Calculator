@@ -32,6 +32,7 @@ builder.Services.AddSingleton<IDiscreteCalculator, DiscreteCalculator>();
 builder.Services.AddSingleton<INumTheoryCalculator, NumTheoryCalculator>();
 builder.Services.AddSingleton<ILogicCalculator, LogicCalculator>();
 builder.Services.AddSingleton<ITruthTableCalculator, TruthTableCalculator>();
+builder.Services.AddSingleton<ILogicCircuitService, LogicCircuitService>();
 
 // History (database and client identity).
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -62,7 +63,7 @@ app.MapStaticAssets();
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Account}/{action=Login}/{id?}")
+    pattern: "{controller=Home}/{action=Index}/{id?}")
     .WithStaticAssets();
 
 app.Run();

@@ -59,6 +59,24 @@
         <section class="keys" id="keys" aria-label="Function keys"></section>
 
     </div>
+
+    <section class="circuit-panel" id="circuit-panel" hidden aria-label="Logic circuit diagram">
+        <div class="circuit-bar">
+            <div class="circuit-tabs">
+                <button type="button" class="pill circuit-tab on" data-circuit-view="simplified">Simplified</button>
+                <button type="button" class="pill circuit-tab" data-circuit-view="typed">As Typed</button>
+            </div>
+            <div class="circuit-counts" id="circuit-counts"></div>
+            <div class="circuit-actions">
+                <button type="button" class="pill" id="dl-svg">Download SVG</button>
+                <button type="button" class="pill" id="dl-png">Download PNG</button>
+            </div>
+        </div>
+        <div class="circuit-body">
+            <div class="circuit-svg-wrap" id="circuit-svg-wrap"></div>
+            <div class="circuit-table-wrap" id="circuit-table-wrap"></div>
+        </div>
+    </section>
 </main>
 
 @section Scripts {
