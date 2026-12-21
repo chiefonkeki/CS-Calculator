@@ -24,6 +24,7 @@ public class CalculatorControllerTests
         Mock<INumTheoryCalculator>? numTheory = null,
         Mock<ILogicCalculator>? logic = null,
         Mock<ITruthTableCalculator>? truthTable = null,
+        Mock<ILogicCircuitService>? circuit = null,
         Mock<ILogger<CalculatorController>>? logger = null) =>
         new(
             (calculator ?? new Mock<ICalculator>(MockBehavior.Strict)).Object,
@@ -33,6 +34,7 @@ public class CalculatorControllerTests
             (numTheory ?? new Mock<INumTheoryCalculator>(MockBehavior.Strict)).Object,
             (logic ?? new Mock<ILogicCalculator>(MockBehavior.Strict)).Object,
             (truthTable ?? new Mock<ITruthTableCalculator>(MockBehavior.Strict)).Object,
+            (circuit ?? new Mock<ILogicCircuitService>(MockBehavior.Strict)).Object,
             (logger ?? new Mock<ILogger<CalculatorController>>()).Object);
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
@@ -209,5 +211,43 @@ public class CalculatorControllerTests
         Assert.Equal("Error", body.GetProperty("result").GetString());
         Assert.Equal("Something went wrong.", body.GetProperty("error").GetString());
         calc.VerifyAll();
+    }
+
+    [Fact]
+    public void Circuit_mode_delegates_to_circuit_service()
+    {
+        var circuit = new Mock<ILogicCircuitService>(MockBehavior.Strict);
+        var graph = new CircuitGraph(
+            [new CircuitNode("in_A", "INPUT", "A", 0), new CircuitNode("out_Y", "OUTPUT", "Y", 1)],
+            [new CircuitEdge("in_A", "out_Y", 0)],
+            new Dictionary<string, int>());
+        var analysis = new CircuitAnalysisResult(
+            "A", "A", ["A"],
+            new TruthTable(["A", "Y"], [["0", "0"], ["1", "1"]]),
+            graph, graph, ["Variables: A → 2 rows"]);
+        circuit.Setup(c => c.Analyze("A")).Returns(analysis);
+        var controller = NewController(circuit: circuit);
+
+        var body = ParseJson(controller.Evaluate("A", mode: "circuit", steps: true));
+
+        Assert.Equal("A", body.GetProperty("result").GetString());
+        Assert.Equal("A", body.GetProperty("circuit").GetProperty("simplifiedExpression").GetString());
+        Assert.Equal(2, body.GetProperty("table").GetProperty("rows").GetArrayLength());
+        circuit.VerifyAll();
+    }
+
+    [Fact]
+    public void Sets_mode_forwards_client_vars_dictionary()
+    {
+        var sets = new Mock<ISetCalculator>(MockBehavior.Strict);
+        sets.Setup(s => s.Evaluate("A∪B", It.Is<IReadOnlyDictionary<string, string?>?>(d =>
+            d != null && d["A"] == "{1,2}" && d["B"] == "{3}")))
+            .Returns("{1,2,3}");
+        var controller = NewController(sets: sets);
+
+        var body = ParseJson(controller.Evaluate("A∪B", mode: "sets", vars: "{\"A\":\"{1,2}\",\"B\":\"{3}\"}"));
+
+        Assert.Equal("{1,2,3}", body.GetProperty("result").GetString());
+        sets.VerifyAll();
     }
 }

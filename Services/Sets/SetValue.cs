@@ -77,6 +77,9 @@ public sealed class SetValue : IEquatable<SetValue>, IComparable<SetValue>
     public int CompareTo(SetValue? other)
     {
         if (other is null) return 1;
+        var countCmp = Elements.Count.CompareTo(other.Elements.Count);
+        if (countCmp != 0) return countCmp;
+
         using var left = Elements.GetEnumerator();
         using var right = other.Elements.GetEnumerator();
 
