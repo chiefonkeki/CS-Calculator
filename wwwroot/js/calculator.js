@@ -165,7 +165,7 @@ function evalNum(n, env, C) {
 }
 
 const ZERO = "Cannot divide by zero";
-const SIZES = [4, 8, 16, 32];
+const SIZES = [4, 8, 16, 32, 64];
 function cfgOf(o) {
   const bits = SIZES.includes(o.bits) ? o.bits : 8, signed = !!o.signed;
   const mod = 1n << BigInt(bits), mask = mod - 1n;
@@ -413,20 +413,20 @@ if (typeof document === "undefined" || !document.getElementById("calc")) return;
 const $ = (s) => document.querySelector(s);
 
 const evaluateUrl = $("#calc").dataset.evaluateUrl;
+const MODES = JSON.parse($("#calc").dataset.modes || '{"sci":"sci","sets":"sets","base":"base","disc":"disc","numtheory":"numtheory","logic":"logic","truth":"truth"}');
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
-  { n: "SETS", m: "sets" }, { n: "T - TABLE", m: "ttable" }, { n: "BINARY", m: "bin" }, { n: "OCTAL", m: "oct" },
-  { n: "HEXADECIMAL", m: "hex" }, { n: "LOGIC GATES", m: "logic" }, { n: "DISCRETE", m: "disc" },
-  { n: "NUM THEORY", m: "numtheory" }, { n: "SCIENTIFIC", m: "sci" }, { n: "TABLE INSERT", m: "tin" },
+  { n: "SETS", m: MODES.sets }, { n: "T - TABLE", m: "ttable" }, { n: "BASE", m: MODES.base },
+  { n: "LOGIC GATES", m: MODES.logic }, { n: "DISCRETE", m: MODES.disc },
+  { n: "NUM THEORY", m: MODES.numtheory }, { n: "SCIENTIFIC", m: MODES.sci }, { n: "TABLE INSERT", m: "tin" },
   { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
-  { n: "DECIMAL", m: "dec" },
   { n: () => "BITS: " + S.bits, m: "bits" },
   { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
 ];
 const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
 const S = {
-  view: "calc", mode: "sets", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 8, signed: false, ovf: false,
+  view: "calc", mode: MODES.sets, buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 64, signed: true, ovf: false,
   result: "", sub: "", table: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
   menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
   log: [], logIdx: 0, logTop: 0,
@@ -473,7 +473,7 @@ const PAD = [
 ];
 const DEF = {
   shift: { act: "shift" }, alpha: { act: "alpha" }, mode: { act: "menu" }, hist: { act: "hist", si: ">>", ai: "<<" },
-  calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" },
+  calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" }, bits: { act: "bits" },
   up: { act: "up" }, down: { act: "down" }, left: { act: "left" }, right: { act: "right" }, ok: { act: "ok" },
 };
 $("#keys").innerHTML = RIGHT.map((k, i) => {
@@ -495,10 +495,10 @@ function moveCursor(dir) {
   else { const m = S.buf.slice(S.pos).match(FWD_TOKEN); if (m) S.pos += m[0].length; }
 }
 
-const isNumMode = () => ["sci", "bin", "oct", "dec", "hex", "disc", "numtheory"].includes(S.mode);
+const isNumMode = () => [MODES.sci, MODES.base, "bin", "oct", "dec", "hex", MODES.disc, MODES.numtheory].includes(S.mode);
 
-const REMOTE_MODES = new Set(["disc", "numtheory", "logic", "ttable"]);
-const SERVER_MODE = { ttable: "truth" };
+const REMOTE_MODES = new Set([MODES.base, MODES.disc, MODES.numtheory, MODES.logic, "ttable"]);
+const SERVER_MODE = { ttable: MODES.truth };
 
 function type(t) {
   if (S.hyp) { const h = t.replace(/^(a?(?:sin|cos|tan))\(/, "$1h("); if (h !== t) { t = h; S.hyp = false; } }
@@ -569,7 +569,9 @@ async function runRemote(withSteps) {
     expression: S.buf,
     mode: serverMode,
     angle: S.deg ? "deg" : "rad",
-    steps: String(!!withSteps)
+    steps: String(!!withSteps),
+    bits: String(S.bits),
+    signed: String(!!S.signed)
   });
 
   let data;
@@ -582,13 +584,16 @@ async function runRemote(withSteps) {
   }
 
   const text = data.error ? data.error : (data.result ?? "0");
+  const sub = !data.error && data.bases
+    ? ["hex", "oct", "bin"].map((b) => `${b.toUpperCase()} ${data.bases[b]}`).join("  ")
+    : "";
 
   const table = data.table && !data.error
     ? { head: data.table.headers, rows: data.table.rows }
     : null;
 
   Object.assign(S, {
-    result: text, sub: "", table,
+    result: text, sub, table,
     steps: data.steps || [], si: 0, done: true
   });
 
@@ -606,11 +611,14 @@ async function runRemote(withSteps) {
   render();
 }
 
+function cycleBits() {
+  S.bits = SIZES[(SIZES.indexOf(S.bits) + 1) % SIZES.length];
+}
 function choose(i) {
   const m = MENU[i].m;
   if (m === "tin") return openSize();
   if (m === "ang") S.deg = !S.deg;
-  else if (m === "bits") S.bits = [8, 16, 32, 4][[4, 8, 16, 32].indexOf(S.bits)];
+  else if (m === "bits") cycleBits();
   else if (m === "sgn") S.signed = !S.signed;
   else Object.assign(S, { mode: m, buf: "", pos: 0, result: "", sub: "", table: null, steps: [], done: false });
   home();
@@ -632,7 +640,8 @@ function histMove(d) {
 }
 function recallHist() {
   const it = S.log[S.logIdx]; if (!it) return back();
-  Object.assign(S, { mode: it.m, buf: it.e, pos: it.e.length, result: "", sub: "", table: null, steps: [], done: false });
+  const mode = ["bin", "oct", "hex", "dec"].includes(it.m) ? MODES.base : it.m;
+  Object.assign(S, { mode, buf: it.e, pos: it.e.length, result: "", sub: "", table: null, steps: [], done: false });
   home();
 }
 function confirmKey() {
@@ -656,6 +665,7 @@ const ACT = {
   iter() { if (S.view === "calc") run(true); else if (S.view === "grid") solveGrid(true); },
   table: openSize, hist: openHist,
   eng() { S.eng = !S.eng; if (S.view === "calc" && S.done && S.mode === "sci") run(false); },
+  bits() { cycleBits(); if (S.view === "calc" && S.done && S.mode === MODES.base) run(false); },
   rcl() { if (S.view === "calc" && S.hist.length) { S.buf = S.hist[S.hist.length - 1]; S.pos = S.buf.length; S.done = false; S.result = ""; S.sub = ""; S.table = null; } },
   del() {
     if (S.view === "calc") { S.done = false; const b = S.buf.slice(0, S.pos), a = b.replace(DEL_TOKEN, ""); S.buf = a + S.buf.slice(S.pos); S.pos = a.length; }
@@ -763,8 +773,10 @@ function render() {
   $('[data-k="shift"]').classList.toggle("on", S.shift); $('[data-k="alpha"]').classList.toggle("on", S.alpha);
 
   const nm = mname(S.mode), label = typeof nm === "function" ? nm() : nm;
+  const bitsBtn = $("#bits-toggle");
+  if (bitsBtn) bitsBtn.textContent = `${S.bits}-BIT`;
   const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD"),
-  ["bin", "oct", "dec", "hex"].includes(S.mode) && `${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
+  [MODES.base, "bin", "oct", "dec", "hex"].includes(S.mode) && `${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
   S.done && S.ovf && "OVF"].filter(Boolean).join(" ");
   $("#calc").dataset.mode = label;
   let h = flags ? `<span class="tag">${esc(flags)}</span>` : "";

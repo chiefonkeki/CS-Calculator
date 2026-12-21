@@ -1,8 +1,20 @@
+@using System.Text.Json
+@using CSculator.Services
 @{
     ViewData["Title"] = "CSculator";
     ViewData["Standalone"] = true;
     ViewData["BodyClass"] = "calc-page";
     ViewData["FullWidth"] = true;
+    var modesJson = JsonSerializer.Serialize(new
+    {
+        sci = CalculatorModes.Scientific,
+        sets = CalculatorModes.Sets,
+        @base = CalculatorModes.Base,
+        disc = CalculatorModes.Discrete,
+        numtheory = CalculatorModes.NumberTheory,
+        logic = CalculatorModes.Logic,
+        truth = CalculatorModes.TruthTable
+    });
 }
 
 @section Styles {
@@ -12,7 +24,7 @@
 @Html.AntiForgeryToken()
 
 <main class="stage">
-    <div class="calc" id="calc" data-evaluate-url="@Url.Action("Evaluate", "Calculator")">
+    <div class="calc" id="calc" data-evaluate-url="@Url.Action("Evaluate", "Calculator")" data-modes="@modesJson">
 
         <section class="left" aria-label="Display and number pad">
             <div class="lcd" id="lcd" role="status" aria-live="polite"></div>
@@ -26,6 +38,7 @@
                 <button class="pill" data-k="iter" style="grid-column:2;grid-row:2">ITER</button>
                 <button class="pill inv-k" data-k="inv" aria-label="Inverse"><b><i class="bx"></i><sup>-1</sup></b></button>
                 <button class="pill logb-k" data-k="logb" aria-label="Log base"><b>Log<i class="bx bs"></i></b></button>
+                <button class="pill bits-k" data-k="bits" id="bits-toggle" aria-label="Toggle bit length">64-BIT</button>
 
                 <div class="dpad">
                     <div class="ring">
