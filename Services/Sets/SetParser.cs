@@ -1,38 +1,44 @@
+using System.Globalization;
 using CSculator.Services.Parsing;
 
 namespace CSculator.Services.Sets;
 
 /// <summary>
-/// Evaluates set tokens. Supports assignment (A = {1, 2}), named sets, nested sets, ∅/Ø,
-/// and the operators ∪, ∩, \ / ∖, Δ / ∆, and ⊂.
-///
-///   statement    := name '=' union | union ('⊂' union)?
-///   union        := intersection (('∪' | '\' | 'Δ') intersection)*
-///   intersection := atom ('∩' atom)*
-///   atom         := '{' elements? '}' | '∅' | '(' union ')' | name
+/// Evaluates set tokens. Supports assignment (A = {1, 2}), variables (A, B, C, U),
+/// nested sets, ∅/Ø, complement ('), cardinality n( ), power set P( ),
+/// and operators ∪, ∩, \ / ∖, Δ / ∆, ⊂, ⊆.
 /// </summary>
 public sealed class SetParser
 {
     private readonly IReadOnlyList<Token> _tokens;
     private readonly SetMemory _memory;
+    private readonly Func<SetValue>? _universeProvider;
     private readonly List<string>? _steps;
     private int _position;
 
-    public SetParser(IReadOnlyList<Token> tokens, SetMemory memory, List<string>? steps = null)
+    public SetParser(
+        IReadOnlyList<Token> tokens,
+        SetMemory memory,
+        List<string>? steps = null,
+        Func<SetValue>? universeProvider = null)
     {
         _tokens = tokens;
         _memory = memory;
         _steps = steps;
+        _universeProvider = universeProvider;
     }
 
     private Token Current => _tokens[_position];
+    private Token Peek(int offset = 1) =>
+        _position + offset < _tokens.Count ? _tokens[_position + offset] : _tokens[^1];
 
     public string Parse()
     {
-        // Assignment: NAME = set. The set is stored, and the result shows the stored value.
+        // Assignment: NAME = set.
         if (Current.Kind == TokenKind.Name &&
             Current.Text != "∅" &&
-            _tokens[_position + 1] is { Kind: TokenKind.Operator, Text: "=" })
+            Peek().Kind == TokenKind.Operator &&
+            Peek().Text == "=")
         {
             var name = Current.Text;
             _position += 2;
@@ -46,9 +52,22 @@ public sealed class SetParser
             return text;
         }
 
+        // Top-level cardinality: n(expr)
+        if (Current.Kind == TokenKind.Name &&
+            Current.Text == "n" &&
+            Peek().Kind == TokenKind.LeftParen &&
+            IsOnlyCardinalityExpression())
+        {
+            _position += 2;
+            var inner = ParseUnion();
+            Expect(TokenKind.RightParen);
+            Expect(TokenKind.End);
+            return inner.Elements.Count.ToString(CultureInfo.InvariantCulture);
+        }
+
         var left = ParseUnion();
 
-        if (TryConsumeOperator("⊂"))
+        if (TryConsumeOperator("⊂") || TryConsumeOperator("⊆"))
         {
             var right = ParseUnion();
             Expect(TokenKind.End);
@@ -61,6 +80,24 @@ public sealed class SetParser
 
         Expect(TokenKind.End);
         return SetOperations.Format(left);
+    }
+
+    private bool IsOnlyCardinalityExpression()
+    {
+        var depth = 0;
+        for (var i = _position + 1; i < _tokens.Count - 1; i++)
+        {
+            if (_tokens[i].Kind == TokenKind.LeftParen) depth++;
+            else if (_tokens[i].Kind == TokenKind.RightParen)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return i == _tokens.Count - 2;
+                }
+            }
+        }
+        return false;
     }
 
     private SetValue ParseUnion()
@@ -90,11 +127,26 @@ public sealed class SetParser
 
     private SetValue ParseIntersection()
     {
-        var value = ParseAtom();
+        var value = ParsePostfix();
 
         while (TryConsumeOperator("∩"))
         {
-            value = Binary("∩", value, ParseAtom(), SetOperations.Intersection);
+            value = Binary("∩", value, ParsePostfix(), SetOperations.Intersection);
+        }
+
+        return value;
+    }
+
+    private SetValue ParsePostfix()
+    {
+        var value = ParseAtom();
+
+        while (TryConsumeOperator("′"))
+        {
+            var universe = ResolveUniverse();
+            var result = SetOperations.Difference(universe, value);
+            _steps?.Add($"{SetOperations.Format(value)}' = {SetOperations.Format(result)}");
+            value = result;
         }
 
         return value;
@@ -115,6 +167,21 @@ public sealed class SetParser
             return value;
         }
 
+        if (Current.Kind == TokenKind.Name && Current.Text == "P" && Peek().Kind == TokenKind.LeftParen)
+        {
+            _position += 2;
+            var inner = ParseUnion();
+            Expect(TokenKind.RightParen);
+            var power = SetOperations.PowerSet(inner);
+            _steps?.Add($"P({SetOperations.Format(inner)}) = {SetOperations.Format(power)}");
+            return power;
+        }
+
+        if (Current.Kind == TokenKind.Name && Current.Text == "n" && Peek().Kind == TokenKind.LeftParen)
+        {
+            throw new FormatException("Cardinality n(...) returns a number and cannot be combined with set operators.");
+        }
+
         if (Current.Kind == TokenKind.Name)
         {
             var name = Current.Text;
@@ -123,6 +190,11 @@ public sealed class SetParser
             if (name == "∅")
             {
                 return SetValue.Empty;
+            }
+
+            if (name == "U")
+            {
+                return ResolveUniverse();
             }
 
             if (!_memory.TryGet(name, out var stored))
@@ -134,6 +206,25 @@ public sealed class SetParser
         }
 
         throw new FormatException("Expected a set such as {1, 2}, ∅, a set name, or a '('.");
+    }
+
+    private SetValue ResolveUniverse()
+    {
+        if (_memory.TryGet("U", out var explicitU))
+        {
+            return explicitU;
+        }
+
+        if (_universeProvider is not null)
+        {
+            var inferred = _universeProvider();
+            if (inferred.Elements.Count > 0)
+            {
+                return inferred;
+            }
+        }
+
+        throw new FormatException("Universal set U is undefined and cannot be inferred.");
     }
 
     // literal := '{' (element (',' element)*)? '}'

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CSculator.Models;
 using CSculator.Services;
 using CSculator.Services.Discrete;
@@ -31,7 +32,8 @@ public class CalculatorController(
         string angle = "deg",
         bool steps = false,
         int bits = 64,
-        bool signed = true)
+        bool signed = true,
+        string? vars = null)
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
@@ -51,7 +53,7 @@ public class CalculatorController(
                     calculator.Evaluate(expression, angleMode),
                     steps: steps ? StepsNotSupported : null),
                 CalculatorModes.Sets => Reply(
-                    setCalculator.Evaluate(expression),
+                    EvaluateSets(expression, vars),
                     steps: steps ? StepsNotSupported : null),
                 CalculatorModes.Base
                     or CalculatorModes.Decimal
@@ -80,6 +82,26 @@ public class CalculatorController(
             logger.LogError(ex, "Unhandled error evaluating expression in mode {Mode}.", normalizedMode);
             return Reply(result: "Error", error: "Something went wrong.");
         }
+    }
+
+    private string EvaluateSets(string expression, string? vars)
+    {
+        if (string.IsNullOrWhiteSpace(vars))
+        {
+            return setCalculator.Evaluate(expression);
+        }
+
+        Dictionary<string, string?>? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize<Dictionary<string, string?>>(vars);
+        }
+        catch (JsonException)
+        {
+            throw new FormatException("Invalid set variables payload.");
+        }
+
+        return setCalculator.Evaluate(expression, parsed);
     }
 
     private IActionResult EvaluateProgrammer(string expression, string mode, int bits, bool signed, bool includeSteps)

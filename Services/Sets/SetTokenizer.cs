@@ -84,8 +84,9 @@ public sealed class SetTokenizer
         ')' => new Token(TokenKind.RightParen, ")"),
         '=' => new Token(TokenKind.Operator, "="),
         '-' or '−' => new Token(TokenKind.Operator, "-"),
+        '\'' or '′' => new Token(TokenKind.Operator, "′"),
         '\\' or '∖' => new Token(TokenKind.Operator, "\\"),
-        '∪' or '∩' or '⊂' => new Token(TokenKind.Operator, c.ToString()),
+        '∪' or '∩' or '⊂' or '⊆' => new Token(TokenKind.Operator, c.ToString()),
         _ => throw new FormatException($"Unexpected character '{c}'.")
     };
 }

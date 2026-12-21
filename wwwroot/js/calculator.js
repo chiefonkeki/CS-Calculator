@@ -665,6 +665,9 @@ async function runRemote(withSteps) {
     bits: String(S.bits),
     signed: String(!!S.signed)
   });
+  if (S.mode === MODES.sets) {
+    params.set("vars", JSON.stringify(S.setVars));
+  }
 
   let data;
   try {
@@ -690,6 +693,10 @@ async function runRemote(withSteps) {
   });
 
   if (!data.error) {
+    if (S.mode === MODES.sets) {
+      const assign = S.buf.match(/^\s*([ABCU])\s*=/);
+      if (assign) S.setVars[assign[1]] = text;
+    }
     S.hist.push(S.buf); S.hi = S.hist.length;
     S.log.unshift({ e: S.buf, r: text, m: S.mode });
     if (S.log.length > 50) S.log.pop();
