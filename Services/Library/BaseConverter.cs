@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 
 namespace CSculator.Services.Library;
@@ -11,7 +12,12 @@ public static class BaseConverter
     /// Writes a value in the given base. Negative values get a leading minus sign,
     /// so -5 in binary is "-101".
     /// </summary>
-    public static string ToBase(long value, int radix)
+    public static string ToBase(long value, int radix) => ToBase((BigInteger)value, radix);
+
+    /// <summary>
+    /// Writes an arbitrary-precision integer in the given base. Negative values get a leading minus sign.
+    /// </summary>
+    public static string ToBase(BigInteger value, int radix)
     {
         ValidateRadix(radix);
 
@@ -20,17 +26,17 @@ public static class BaseConverter
             return "0";
         }
 
-        // Work with the magnitude as unsigned, so long.MinValue doesn't overflow.
-        var magnitude = value < 0 ? (ulong)(-(value + 1)) + 1 : (ulong)value;
+        var negative = value < 0;
+        var magnitude = negative ? -value : value;
         var text = new StringBuilder();
 
         while (magnitude > 0)
         {
-            text.Insert(0, Digits[(int)(magnitude % (ulong)radix)]);
-            magnitude /= (ulong)radix;
+            text.Insert(0, Digits[(int)(magnitude % radix)]);
+            magnitude /= radix;
         }
 
-        if (value < 0)
+        if (negative)
         {
             text.Insert(0, '-');
         }

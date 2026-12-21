@@ -48,6 +48,11 @@ public class ProgrammerCalculatorTests
     [Theory]
     [InlineData("G", "hex", "'G' is not a valid digit in base 16.")]
     [InlineData("2", "bin", "'2' is not a valid digit in base 2.")]
+    [InlineData("8", "oct", "'8' is not a valid digit in base 8.")]
+    [InlineData("A", "dec", "'A' is not a valid digit in base 10.")]
+    [InlineData("0b102", "base", "'2' is not a valid digit in base 2.")]
+    [InlineData("0o18", "base", "'8' is not a valid digit in base 8.")]
+    [InlineData("0x1G", "base", "'G' is not a valid digit in base 16.")]
     [InlineData("5 / 0", "dec", "Cannot divide by zero")]
     public void Invalid_input_returns_a_message(string expression, string mode, string expected)
     {
@@ -55,5 +60,49 @@ public class ProgrammerCalculatorTests
 
         Assert.Equal(expected, result.Result);
         Assert.Null(result.Bases);
+    }
+
+    [Theory]
+    [InlineData("0b1010 + 5", "15")]
+    [InlineData("0xFF * 0b10", "510")]
+    [InlineData("0o17 + 0b1", "16")]
+    [InlineData("0x10 - 0o10", "8")]
+    public void Unified_base_mode_supports_cross_base_operations(string expression, string expected)
+    {
+        IProgrammerCalculator iface = _calculator;
+        var result = iface.Evaluate(expression, "base");
+
+        Assert.Equal(expected, result.Result);
+        Assert.NotNull(result.Bases);
+        Assert.NotNull(result.Steps);
+        Assert.Contains(result.Steps!, s => s.Contains("Decimal:"));
+    }
+
+    [Theory]
+    [InlineData("127 + 1", 8, true, "-128")]
+    [InlineData("255 + 1", 8, false, "0")]
+    [InlineData("-5", 8, false, "251")]
+    [InlineData("7 + 2", 4, true, "-7")]
+    [InlineData("15 + 1", 4, false, "0")]
+    [InlineData("0xFF + 1", 8, false, "0")]
+    public void Bit_length_and_signedness_wrap_consistently(string expression, int bits, bool signed, string expected)
+    {
+        IProgrammerCalculator iface = _calculator;
+        var result = iface.Evaluate(expression, "base", bits, signed);
+
+        Assert.Equal(expected, result.Result);
+    }
+
+    [Theory]
+    [InlineData("256", 8, false)]
+    [InlineData("1 << 8", 8, true)]
+    [InlineData("1 << -1", 8, true)]
+    public void Out_of_range_values_and_shifts_return_clear_error(string expression, int bits, bool signed)
+    {
+        IProgrammerCalculator iface = _calculator;
+        var result = iface.Evaluate(expression, "base", bits, signed);
+
+        Assert.Null(result.Bases);
+        Assert.False(string.IsNullOrWhiteSpace(result.Result));
     }
 }

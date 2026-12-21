@@ -1,9 +1,11 @@
+using System.Numerics;
+
 namespace CSculator.Services.Programmer;
 
 /// <summary>
 /// Splits programmer input into tokens. A literal without a prefix uses the mode's base.
-/// A prefix overrides it: 0x for hex, 0b for binary, 0o for octal.
-/// Word operators (AND, OR, XOR, NAND, NOR, NOT, MOD, TWOS) are read as operators.
+/// A prefix overrides it: 0x for hex, 0b for binary, 0o for octal, allowing cross-base expressions.
+/// Word operators (AND, OR, XOR, NAND, NOR, NOT, MOD, TWOS) and Unicode bitwise symbols are supported.
 /// </summary>
 public sealed class ProgrammerTokenizer
 {
@@ -19,11 +21,15 @@ public sealed class ProgrammerTokenizer
         ['o'] = 8,
     };
 
-    public IReadOnlyList<ProgrammerToken> Tokenize(string input, int defaultRadix)
+    public IReadOnlyList<ProgrammerToken> Tokenize(string input, int defaultRadix, int bits = 64)
     {
-        // Accept the keypad's Unicode symbols as their ASCII equivalents.
-        input = input.Replace('×', '*').Replace('÷', '/').Replace('−', '-');
+        // Accept the keypad's Unicode symbols as their ASCII/word equivalents.
+        input = input
+            .Replace('×', '*')
+            .Replace('÷', '/')
+            .Replace('−', '-');
 
+        var maxLiteral = (BigInteger.One << bits) - 1;
         var tokens = new List<ProgrammerToken>();
         var position = 0;
 
@@ -56,7 +62,7 @@ public sealed class ProgrammerTokenizer
                     position++;
                 }
 
-                tokens.Add(ReadLiteral(input[start..position], defaultRadix));
+                tokens.Add(ReadLiteral(input[start..position], defaultRadix, maxLiteral, bits));
             }
             else if (IsTwoCharOperator(input, position))
             {
@@ -66,6 +72,11 @@ public sealed class ProgrammerTokenizer
             else if (SingleCharOperators.Contains(c))
             {
                 tokens.Add(new ProgrammerToken(ProgrammerTokenKind.Operator, c.ToString()));
+                position++;
+            }
+            else if (TryMapUnicodeBitwise(c, out var mapped))
+            {
+                tokens.Add(new ProgrammerToken(ProgrammerTokenKind.Operator, mapped));
                 position++;
             }
             else if (c == '(')
@@ -86,6 +97,21 @@ public sealed class ProgrammerTokenizer
 
         tokens.Add(new ProgrammerToken(ProgrammerTokenKind.End));
         return tokens;
+    }
+
+    private static bool TryMapUnicodeBitwise(char c, out string op)
+    {
+        op = c switch
+        {
+            '∧' => "AND",
+            '∨' => "OR",
+            '⊕' => "XOR",
+            '↑' => "NAND",
+            '↓' => "NOR",
+            '¬' => "NOT",
+            _ => ""
+        };
+        return op.Length > 0;
     }
 
     // Returns the word that starts at this position, in uppercase, or null.
@@ -115,20 +141,25 @@ public sealed class ProgrammerTokenizer
         return pair == "<<" || pair == ">>";
     }
 
-    private static ProgrammerToken ReadLiteral(string text, int defaultRadix)
+    private static ProgrammerToken ReadLiteral(string text, int defaultRadix, BigInteger maxLiteral, int bits)
     {
         var radix = defaultRadix;
         var digits = text;
 
-        if (text.Length > 2 &&
+        if (text.Length >= 2 &&
             text[0] == '0' &&
             PrefixRadix.TryGetValue(char.ToLowerInvariant(text[1]), out var prefixRadix))
         {
+            if (text.Length == 2)
+            {
+                throw new FormatException($"No digits after '{text}' prefix.");
+            }
+
             radix = prefixRadix;
             digits = text[2..];
         }
 
-        long value = 0;
+        BigInteger value = 0;
         foreach (var c in digits)
         {
             var digit = DigitValue(c);
@@ -137,7 +168,12 @@ public sealed class ProgrammerTokenizer
                 throw new FormatException($"'{c}' is not a valid digit in base {radix}.");
             }
 
-            value = checked(value * radix + digit);
+            value = value * radix + digit;
+        }
+
+        if (value > maxLiteral)
+        {
+            throw new FormatException($"Value '{text}' exceeds {bits} bits.");
         }
 
         return new ProgrammerToken(ProgrammerTokenKind.Number, text, value);
