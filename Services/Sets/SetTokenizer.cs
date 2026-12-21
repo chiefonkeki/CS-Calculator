@@ -21,6 +21,21 @@ public sealed class SetTokenizer
                 continue;
             }
 
+            // Check special Unicode symbols before char.IsLetter, because Ø (U+00D8) and Δ (U+0394) are letters.
+            if (c is '∅' or 'Ø')
+            {
+                tokens.Add(new Token(TokenKind.Name, "∅"));
+                position++;
+                continue;
+            }
+
+            if (c is 'Δ' or '∆')
+            {
+                tokens.Add(new Token(TokenKind.Operator, "Δ"));
+                position++;
+                continue;
+            }
+
             if (char.IsAsciiDigit(c) || c == '.')
             {
                 var start = position;
@@ -69,7 +84,8 @@ public sealed class SetTokenizer
         ')' => new Token(TokenKind.RightParen, ")"),
         '=' => new Token(TokenKind.Operator, "="),
         '-' or '−' => new Token(TokenKind.Operator, "-"),
-        '∪' or '∩' or '\\' or '⊂' => new Token(TokenKind.Operator, c.ToString()),
+        '\\' or '∖' => new Token(TokenKind.Operator, "\\"),
+        '∪' or '∩' or '⊂' => new Token(TokenKind.Operator, c.ToString()),
         _ => throw new FormatException($"Unexpected character '{c}'.")
     };
 }

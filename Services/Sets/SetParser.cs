@@ -3,13 +3,13 @@ using CSculator.Services.Parsing;
 namespace CSculator.Services.Sets;
 
 /// <summary>
-/// Evaluates set tokens. Supports assignment (A = {1, 2}), named sets, and the operators
-/// ∪, ∩, \, and ⊂. When a steps list is supplied, each operation is recorded.
+/// Evaluates set tokens. Supports assignment (A = {1, 2}), named sets, nested sets, ∅/Ø,
+/// and the operators ∪, ∩, \ / ∖, Δ / ∆, and ⊂.
 ///
 ///   statement    := name '=' union | union ('⊂' union)?
-///   union        := intersection (('∪' | '\') intersection)*
+///   union        := intersection (('∪' | '\' | 'Δ') intersection)*
 ///   intersection := atom ('∩' atom)*
-///   atom         := '{' elements? '}' | '(' union ')' | name
+///   atom         := '{' elements? '}' | '∅' | '(' union ')' | name
 /// </summary>
 public sealed class SetParser
 {
@@ -30,7 +30,9 @@ public sealed class SetParser
     public string Parse()
     {
         // Assignment: NAME = set. The set is stored, and the result shows the stored value.
-        if (Current.Kind == TokenKind.Name && _tokens[_position + 1] is { Kind: TokenKind.Operator, Text: "=" })
+        if (Current.Kind == TokenKind.Name &&
+            Current.Text != "∅" &&
+            _tokens[_position + 1] is { Kind: TokenKind.Operator, Text: "=" })
         {
             var name = Current.Text;
             _position += 2;
@@ -61,7 +63,7 @@ public sealed class SetParser
         return SetOperations.Format(left);
     }
 
-    private SortedSet<double> ParseUnion()
+    private SetValue ParseUnion()
     {
         var value = ParseIntersection();
 
@@ -75,6 +77,10 @@ public sealed class SetParser
             {
                 value = Binary("\\", value, ParseIntersection(), SetOperations.Difference);
             }
+            else if (TryConsumeOperator("Δ"))
+            {
+                value = Binary("Δ", value, ParseIntersection(), SetOperations.SymmetricDifference);
+            }
             else
             {
                 return value;
@@ -82,7 +88,7 @@ public sealed class SetParser
         }
     }
 
-    private SortedSet<double> ParseIntersection()
+    private SetValue ParseIntersection()
     {
         var value = ParseAtom();
 
@@ -94,7 +100,7 @@ public sealed class SetParser
         return value;
     }
 
-    private SortedSet<double> ParseAtom()
+    private SetValue ParseAtom()
     {
         if (Current.Kind == TokenKind.LeftBrace)
         {
@@ -114,22 +120,27 @@ public sealed class SetParser
             var name = Current.Text;
             _position++;
 
+            if (name == "∅")
+            {
+                return SetValue.Empty;
+            }
+
             if (!_memory.TryGet(name, out var stored))
             {
                 throw new FormatException($"Undefined set '{name}'.");
             }
 
-            return new SortedSet<double>(stored);
+            return stored;
         }
 
-        throw new FormatException("Expected a set such as {1, 2}, a set name, or a '('.");
+        throw new FormatException("Expected a set such as {1, 2}, ∅, a set name, or a '('.");
     }
 
     // literal := '{' (element (',' element)*)? '}'
-    private SortedSet<double> ParseLiteral()
+    private SetValue ParseLiteral()
     {
         Expect(TokenKind.LeftBrace);
-        var items = new SortedSet<double>();
+        var items = new List<SetElement>();
 
         if (Current.Kind != TokenKind.RightBrace)
         {
@@ -143,26 +154,37 @@ public sealed class SetParser
         }
 
         Expect(TokenKind.RightBrace);
-        return items;
+        return new SetValue(items);
     }
 
-    private double ParseElement()
+    private SetElement ParseElement()
     {
+        if (Current.Kind == TokenKind.LeftBrace)
+        {
+            return new SetElementSet(ParseLiteral());
+        }
+
+        if (Current.Kind == TokenKind.Name && Current.Text == "∅")
+        {
+            _position++;
+            return new SetElementSet(SetValue.Empty);
+        }
+
         var sign = TryConsumeOperator("-") ? -1 : 1;
 
         if (Current.Kind != TokenKind.Number)
         {
-            throw new FormatException("Set elements must be numbers.");
+            throw new FormatException("Set elements must be numbers or sets.");
         }
 
-        return sign * _tokens[_position++].Value;
+        return new NumberElement(sign * _tokens[_position++].Value);
     }
 
-    private SortedSet<double> Binary(
+    private SetValue Binary(
         string symbol,
-        SortedSet<double> a,
-        SortedSet<double> b,
-        Func<SortedSet<double>, SortedSet<double>, SortedSet<double>> operation)
+        SetValue a,
+        SetValue b,
+        Func<SetValue, SetValue, SetValue> operation)
     {
         var result = operation(a, b);
         _steps?.Add($"{SetOperations.Format(a)} {symbol} {SetOperations.Format(b)} = {SetOperations.Format(result)}");

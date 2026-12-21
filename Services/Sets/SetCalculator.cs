@@ -1,5 +1,3 @@
-using CSculator.Services.Parsing;
-
 namespace CSculator.Services.Sets;
 
 public sealed class SetCalculator(SetMemory memory) : ISetCalculator
@@ -13,13 +11,9 @@ public sealed class SetCalculator(SetMemory memory) : ISetCalculator
             var tokens = _tokenizer.Tokenize(expression);
             return new SetParser(tokens, memory).Parse();
         }
-        catch (FormatException ex) when (ex.Message.StartsWith("Undefined set"))
+        catch (FormatException ex)
         {
             return ex.Message;
-        }
-        catch (FormatException)
-        {
-            return "Invalid expression";
         }
     }
 }
