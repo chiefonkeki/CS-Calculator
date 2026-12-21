@@ -417,7 +417,7 @@ const MODES = JSON.parse($("#calc").dataset.modes || '{"sci":"sci","sets":"sets"
 
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const MENU = [
-  { n: "SETS", m: MODES.sets }, { n: "T - TABLE", m: "ttable" }, { n: "BASE", m: MODES.base },
+  { n: "SETS", m: MODES.sets }, { n: "T - TABLE", m: "ttable" }, { n: "BASE CONVERSION", m: MODES.base },
   { n: "LOGIC GATES", m: MODES.logic }, { n: "DISCRETE", m: MODES.disc },
   { n: "NUM THEORY", m: MODES.numtheory }, { n: "SCIENTIFIC", m: MODES.sci }, { n: "TABLE INSERT", m: "tin" },
   { n: () => "ANGLE: " + (S.deg ? "DEG" : "RAD"), m: "ang" },
@@ -425,8 +425,9 @@ const MENU = [
   { n: () => "SIGN: " + (S.signed ? "SIGNED" : "UNSIGNED"), m: "sgn" },
 ];
 const mname = (m) => (MENU.find((x) => x.m === m) || {}).n;
+const BASE_TYPES = ["dec", "hex", "oct", "bin"];
 const S = {
-  view: "calc", mode: MODES.sets, buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 64, signed: true, ovf: false,
+  view: "calc", mode: MODES.sci, baseType: "dec", buf: "", pos: 0, shift: false, alpha: false, hyp: false, eng: false, deg: true, bits: 64, signed: true, ovf: false,
   result: "", sub: "", table: null, steps: [], si: 0, ans: "0", hist: [], hi: 0, done: false,
   menuIdx: 0, menuTop: 0, size: "3 x 3", fresh: true, grid: null, gr: 0, gc: 0, stack: [],
   log: [], logIdx: 0, logTop: 0,
@@ -473,7 +474,7 @@ const PAD = [
 ];
 const DEF = {
   shift: { act: "shift" }, alpha: { act: "alpha" }, mode: { act: "menu" }, hist: { act: "hist", si: ">>", ai: "<<" },
-  calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" }, bits: { act: "bits" },
+  calc: { act: "calc" }, iter: { act: "iter" }, inv: { i: "^(-1)" }, logb: { i: "logb(" }, bits: { act: "bits" }, base: { act: "base" },
   up: { act: "up" }, down: { act: "down" }, left: { act: "left" }, right: { act: "right" }, ok: { act: "ok" },
 };
 $("#keys").innerHTML = RIGHT.map((k, i) => {
@@ -564,7 +565,7 @@ function run(withSteps) {
 }
 
 async function runRemote(withSteps) {
-  const serverMode = SERVER_MODE[S.mode] || S.mode;
+  const serverMode = S.mode === MODES.base ? S.baseType : (SERVER_MODE[S.mode] || S.mode);
   const params = new URLSearchParams({
     expression: S.buf,
     mode: serverMode,
@@ -585,7 +586,7 @@ async function runRemote(withSteps) {
 
   const text = data.error ? data.error : (data.result ?? "0");
   const sub = !data.error && data.bases
-    ? ["hex", "oct", "bin"].map((b) => `${b.toUpperCase()} ${data.bases[b]}`).join("  ")
+    ? BASE_TYPES.filter((b) => b !== S.baseType).map((b) => `${b.toUpperCase()} ${data.bases[b]}`).join("  ")
     : "";
 
   const table = data.table && !data.error
@@ -611,6 +612,9 @@ async function runRemote(withSteps) {
   render();
 }
 
+function cycleBaseType() {
+  S.baseType = BASE_TYPES[(BASE_TYPES.indexOf(S.baseType) + 1) % BASE_TYPES.length];
+}
 function cycleBits() {
   S.bits = SIZES[(SIZES.indexOf(S.bits) + 1) % SIZES.length];
 }
@@ -655,7 +659,9 @@ function confirmKey() {
 function scrollTable(d) { const t = $("#lcd .tb"); if (t) t.scrollTop += d * 18; }
 
 const ACT = {
-  shift() { S.shift = !S.shift; }, alpha() { S.alpha = !S.alpha; }, hyp() { S.hyp = !S.hyp; },
+  shift() { S.shift = !S.shift; if (S.shift) S.alpha = false; },
+  alpha() { S.alpha = !S.alpha; if (S.alpha) S.shift = false; },
+  hyp() { S.hyp = !S.hyp; },
   menu() {
     if (S.view === "menu") return back();
     go("menu"); S.menuIdx = Math.max(0, MENU.findIndex((x) => x.m === S.mode)); S.menuTop = Math.max(0, Math.min(S.menuIdx, MENU.length - 3));
@@ -666,6 +672,7 @@ const ACT = {
   table: openSize, hist: openHist,
   eng() { S.eng = !S.eng; if (S.view === "calc" && S.done && S.mode === "sci") run(false); },
   bits() { cycleBits(); if (S.view === "calc" && S.done && S.mode === MODES.base) run(false); },
+  base() { if (S.mode !== MODES.base) return; cycleBaseType(); if (S.view === "calc" && S.done) run(false); },
   rcl() { if (S.view === "calc" && S.hist.length) { S.buf = S.hist[S.hist.length - 1]; S.pos = S.buf.length; S.done = false; S.result = ""; S.sub = ""; S.table = null; } },
   del() {
     if (S.view === "calc") { S.done = false; const b = S.buf.slice(0, S.pos), a = b.replace(DEL_TOKEN, ""); S.buf = a + S.buf.slice(S.pos); S.pos = a.length; }
@@ -775,8 +782,13 @@ function render() {
   const nm = mname(S.mode), label = typeof nm === "function" ? nm() : nm;
   const bitsBtn = $("#bits-toggle");
   if (bitsBtn) bitsBtn.textContent = `${S.bits}-BIT`;
+  const baseBtn = $("#base-toggle");
+  if (baseBtn) {
+    baseBtn.textContent = S.baseType.toUpperCase();
+    baseBtn.disabled = S.mode !== MODES.base;
+  }
   const flags = [S.shift && "S", S.alpha && "A", S.hyp && "HYP", S.eng && "ENG", S.mode === "sci" && (S.deg ? "DEG" : "RAD"),
-  [MODES.base, "bin", "oct", "dec", "hex"].includes(S.mode) && `${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
+  [MODES.base, "bin", "oct", "dec", "hex"].includes(S.mode) && `${S.baseType.toUpperCase()} ${S.bits}-BIT ${S.signed ? "SIGNED" : "UNSIGNED"}`,
   S.done && S.ovf && "OVF"].filter(Boolean).join(" ");
   $("#calc").dataset.mode = label;
   let h = flags ? `<span class="tag">${esc(flags)}</span>` : "";
