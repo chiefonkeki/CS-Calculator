@@ -93,6 +93,7 @@ public class CalculatorTests
 
     [Theory]
     [InlineData("sin(π/2)", "1")]
+    [InlineData("sin(90)", "0.893996663601")]
     [InlineData("cos(π)", "-1")]
     [InlineData("asin(1)", "1.570796326795")]   // π/2 rounded to 12 decimals
     public void Trig_functions_in_radians(string expression, string expected)

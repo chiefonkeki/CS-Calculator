@@ -1,3 +1,4 @@
+using CSculator.Models;
 using CSculator.Services;
 using CSculator.Services.Discrete;
 using CSculator.Services.Library;
@@ -16,93 +17,122 @@ public class CalculatorController(
     IDiscreteCalculator discrete,
     INumTheoryCalculator numTheory,
     ILogicCalculator logic,
-    ITruthTableCalculator truthTable) : Controller
+    ITruthTableCalculator truthTable,
+    ILogger<CalculatorController> logger) : Controller
 {
+    private static readonly string[] StepsNotSupported = ["Steps are not supported for this mode."];
+
     public IActionResult Index() => View();
 
     [HttpGet]
     public IActionResult Evaluate(
         string? expression,
-        string mode = "sci",
+        string mode = CalculatorModes.Scientific,
         string angle = "deg",
-        bool steps = false)
+        bool steps = false,
+        int bits = 64,
+        bool signed = true)
     {
         if (string.IsNullOrWhiteSpace(expression))
         {
             return Reply(result: "0", error: "Please enter an expression.");
         }
 
-        var angleMode = angle == "rad" ? AngleMode.Radians : AngleMode.Degrees;
+        var normalizedMode = (mode ?? string.Empty).Trim().ToLowerInvariant();
+        var angleMode = string.Equals(angle, "rad", StringComparison.OrdinalIgnoreCase)
+            ? AngleMode.Radians
+            : AngleMode.Degrees;
 
         try
         {
-            return mode switch
+            return normalizedMode switch
             {
-                "sci" => Reply(calculator.Evaluate(expression, angleMode)),
-                "sets" => Reply(setCalculator.Evaluate(expression)),
-                "dec" or "bin" or "oct" or "hex" => EvaluateProgrammer(expression, mode),
-                "disc" => EvaluateDiscrete(expression),
-                "numtheory" => EvaluateNumTheory(expression),
-                "logic" => EvaluateLogic(expression),
-                "truth" => EvaluateTruthTable(expression),
+                CalculatorModes.Scientific => Reply(
+                    calculator.Evaluate(expression, angleMode),
+                    steps: steps ? StepsNotSupported : null),
+                CalculatorModes.Sets => Reply(
+                    setCalculator.Evaluate(expression),
+                    steps: steps ? StepsNotSupported : null),
+                CalculatorModes.Base
+                    or CalculatorModes.Decimal
+                    or CalculatorModes.Binary
+                    or CalculatorModes.Octal
+                    or CalculatorModes.Hexadecimal => EvaluateProgrammer(expression, normalizedMode, bits, signed, steps),
+                CalculatorModes.Discrete => EvaluateDiscrete(expression, steps),
+                CalculatorModes.NumberTheory => EvaluateNumTheory(expression, steps),
+                CalculatorModes.Logic => EvaluateLogic(expression, steps),
+                CalculatorModes.TruthTable => EvaluateTruthTable(expression, steps),
                 _ => Reply(
                     result: "Not supported yet",
                     error: $"The {mode} calculator mode is not implemented yet.")
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is FormatException
+                                       or DivideByZeroException
+                                       or OverflowException
+                                       or DiscreteMathException
+                                       or ArgumentException)
         {
             return Reply(result: "Error", error: ex.Message);
         }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Unhandled error evaluating expression in mode {Mode}.", normalizedMode);
+            return Reply(result: "Error", error: "Something went wrong.");
+        }
     }
 
-    private IActionResult EvaluateProgrammer(string expression, string mode)
+    private IActionResult EvaluateProgrammer(string expression, string mode, int bits, bool signed, bool includeSteps)
     {
-       var prog = programmer.Evaluate(expression, mode);
-        return Reply(prog.Result, bases: prog.Bases, steps: prog.Steps);
+        var prog = programmer.Evaluate(expression, mode, bits, signed);
+        var error = prog.Bases is null ? prog.Result : null;
+        return Reply(
+            prog.Result,
+            bases: prog.Bases,
+            error: error,
+            steps: includeSteps ? prog.Steps : null);
     }
 
-    private IActionResult EvaluateTruthTable(string expression)
+    private IActionResult EvaluateTruthTable(string expression, bool includeSteps)
     {
         var outcome = truthTable.Build(expression);
 
         return outcome.Table is null
             ? Reply("Error", error: outcome.Error)
-            : Reply($"Rows: {outcome.Table.Rows.Count}", table: outcome.Table, steps: outcome.Steps);
+            : Reply(
+                $"Rows: {outcome.Table.Rows.Count}",
+                table: outcome.Table,
+                steps: includeSteps ? outcome.Steps : null);
     }
 
-    private IActionResult EvaluateLogic(string expression)
+    private IActionResult EvaluateLogic(string expression, bool includeSteps)
     {
         var outcome = logic.EvaluateWithSteps(expression);
-        return Reply(outcome.Result, steps: outcome.Steps);
+        return Reply(outcome.Result, steps: includeSteps ? outcome.Steps : null);
     }
 
-    private IActionResult EvaluateDiscrete(string expression)
+    private IActionResult EvaluateDiscrete(string expression, bool includeSteps)
     {
         var outcome = discrete.EvaluateWithSteps(expression);
-        return Reply(outcome.Result, steps: outcome.Steps);
+        return Reply(outcome.Result, steps: includeSteps ? outcome.Steps : null);
     }
 
-    private IActionResult EvaluateNumTheory(string expression)
+    private IActionResult EvaluateNumTheory(string expression, bool includeSteps)
     {
         var outcome = numTheory.EvaluateWithSteps(expression);
-        return Reply(outcome.Result, steps: outcome.Steps);
+        return Reply(outcome.Result, steps: includeSteps ? outcome.Steps : null);
     }
 
-    // Builds the JSON shape the front end expects. Steps are not implemented yet,
-    // so the list is always empty.
     private JsonResult Reply(
         string result,
         object? table = null,
         object? bases = null,
         string? error = null,
-        IEnumerable<string>? steps = null) =>
-        Json(new
-        {
-            result,
-            bases,
-            table,
-            steps = steps ?? Array.Empty<string>(),
-            error
-        });
+        IReadOnlyList<string>? steps = null) =>
+        Json(new EvaluateResponse(
+            Result: result,
+            Bases: bases,
+            Table: table,
+            Steps: steps ?? Array.Empty<string>(),
+            Error: error));
 }
